@@ -19,16 +19,18 @@ class LlmClient(Protocol):
         ...
 
 
-# Column order of one ledger row (Google Sheets columns A..O). `status` is "posted" for an
+# Column order of one ledger row (Google Sheets columns A..P). `status` is "posted" for an
 # approved invoice and "rejected" for a human rejection, so the ledger is the full audit
-# trail; `decided_by` is "auto" or the human approver/rejecter.
+# trail; `decided_by` is "auto" or the human approver/rejecter. `source` names the build that
+# wrote the row ("code-first" here, "n8n" for the n8n workflow sharing the same ledger).
 LEDGER_COLUMNS = (
     "posted_at", "idempotency_key", "invoice_id", "vendor_name", "vendor_tax_id",
     "invoice_number", "invoice_date", "due_date", "currency", "subtotal", "tax", "total",
-    "decided_by", "line_count", "status",
+    "decided_by", "line_count", "status", "source",
 )
 LEDGER_STATUS_POSTED = "posted"
 LEDGER_STATUS_REJECTED = "rejected"
+LEDGER_SOURCE = "code-first"
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,7 @@ class LedgerRow:
     decided_by: str
     line_count: int
     status: str = LEDGER_STATUS_POSTED
+    source: str = LEDGER_SOURCE
 
     def values(self) -> list[str | int]:
         return [getattr(self, c) for c in LEDGER_COLUMNS]

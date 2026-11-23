@@ -21,6 +21,9 @@ log = logging.getLogger(__name__)
 
 API = "https://api.telegram.org"
 OFFSET_KEY = "telegram_update_offset"
+# Cards sent by the n8n build of this workflow (same bot) carry this callback prefix. Their
+# presses belong to the n8n poller, so this poller never answers or edits them.
+N8N_CALLBACK_PREFIX = "n8n:"
 
 
 def callback_data(action: str, invoice_id: int) -> str:
@@ -99,7 +102,11 @@ class TelegramApprover:
     def _handle_query(self, query: dict[str, Any], handle: DecisionHandler) -> bool:
         message = query.get("message") or {}
         chat_id = str((message.get("chat") or {}).get("id", ""))
-        parsed = parse_callback_data(str(query.get("data", "")))
+        data = str(query.get("data", ""))
+        if data.startswith(N8N_CALLBACK_PREFIX):
+            log.info("left a callback of the n8n build unanswered")
+            return False
+        parsed = parse_callback_data(data)
         if chat_id != self._chat_id or parsed is None:
             log.warning("ignored callback from chat %s (data ok: %s)", chat_id, parsed is not None)
             self._answer(query["id"], "Not accepted here.")

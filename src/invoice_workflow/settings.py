@@ -127,7 +127,7 @@ class Settings:
     telegram_chat_id: str | None = None
     google_sheet_id: str | None = None
     google_service_account_file: Path | None = None
-    google_sheet_range: str = "ledger!A:O"  # only the tab name is used; columns are fixed
+    google_sheet_range: str = "ledger!A:P"  # only the tab name is used; columns are fixed
 
     def threshold_for(self, currency: str) -> Decimal:
         """Auto-approve limit in the invoice's own currency."""
@@ -186,5 +186,5 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         telegram_chat_id=env.get("TELEGRAM_CHAT_ID"),
         google_sheet_id=env.get("GOOGLE_SHEET_ID"),
         google_service_account_file=Path(sa).expanduser() if sa else None,
-        google_sheet_range=env.get("GOOGLE_SHEET_RANGE", "ledger!A:O"),
+        google_sheet_range=env.get("GOOGLE_SHEET_RANGE", "ledger!A:P"),
     )

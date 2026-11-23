@@ -84,7 +84,8 @@ def test_sheets_duplicate_lookup_skips_rejected_rows_but_key_lookup_finds_them()
     assert ledger.find_by_idempotency_key("k1") == "sheets:ledger!2"
     ledger.append(row("k2", "Acme Paper Goods Inc", "INV-9"))
     assert ledger.has_invoice("acme paper goods", "inv-9")
-    assert fake.rows[0][-1] == "status" and fake.rows[1][-1] == "rejected"
+    assert fake.rows[0][-2:] == ["status", "source"]
+    assert fake.rows[1][-2:] == ["rejected", "code-first"]
 
 
 def test_sqlite_ledger_migrates_a_table_without_status(tmp_path: Path) -> None:

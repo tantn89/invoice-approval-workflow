@@ -1,6 +1,6 @@
 """Google Sheets ledger over the Sheets v4 REST API with a service account.
 
-Rows go to one tab (default `ledger`, columns A..O = ports.LEDGER_COLUMNS, header in row 1).
+Rows go to one tab (default `ledger`, columns A..P = ports.LEDGER_COLUMNS, header in row 1).
 Only the tab name of the configured range is used; the column span always follows
 LEDGER_COLUMNS, so an older `ledger!A:N` setting keeps working after a column is added.
 Lookups read the tab once per call; that is fine for demo-sized ledgers (thousands of rows).
@@ -46,7 +46,7 @@ def service_account_session(key_file: Path) -> HttpSession:
 
 class GoogleSheetsLedger:
     def __init__(self, session: HttpSession, spreadsheet_id: str,
-                 range_a1: str = "ledger!A:O") -> None:
+                 range_a1: str = "ledger!A:P") -> None:
         self._s = session
         self._id = spreadsheet_id
         self._tab = range_a1.split("!", 1)[0]

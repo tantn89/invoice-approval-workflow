@@ -73,6 +73,15 @@ def test_poll_applies_only_callbacks_from_the_approver_chat() -> None:
     assert answered == ["ok", "Not accepted here.", "Not accepted here."]
 
 
+def test_poll_leaves_n8n_build_callbacks_unanswered() -> None:
+    fake = TelegramFake([callback(200, CHAT, "n8n:approve:0123456789abcdef")])
+    state: dict[str, str] = {}
+    seen: list[ApprovalDecision] = []
+    handled = approver(fake, state).poll_decisions(lambda d: seen.append(d) or "ok", 0)
+    assert handled == 0 and seen == [] and state["off"] == "201"
+    assert [m for m, _ in fake.calls] == ["getUpdates"]  # no answer, no card edit
+
+
 def test_callback_data_parsing() -> None:
     assert parse_callback_data("reject:3") == (False, 3)
     assert parse_callback_data("approve:") is None
