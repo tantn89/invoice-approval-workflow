@@ -9,7 +9,8 @@ from .invoice_state_store import StaleStatus
 
 
 def apply_decision(pipeline: InvoicePipeline, decision: ApprovalDecision) -> str:
-    """Move awaiting_approval -> approved (then post) or rejected. Returns a short outcome."""
+    """Move awaiting_approval -> approved (then post) or rejected (then write the rejected
+    ledger row). Returns a short outcome."""
     store = pipeline.store
     try:
         rec = store.get(decision.invoice_id)
@@ -24,7 +25,9 @@ def apply_decision(pipeline: InvoicePipeline, decision: ApprovalDecision) -> str
                            {"wanted": target.value, "status": exc.current.value})
         return f"Invoice #{rec.id} is already {exc.current.value}; no change."
     if not decision.approve:
-        return f"Invoice #{rec.id} rejected by {decision.actor}."
+        recorded = pipeline.record_rejection(rec.id).ledger_ref is not None
+        return (f"Invoice #{rec.id} rejected by {decision.actor}; "
+                f"{'recorded in the ledger' if recorded else 'ledger record pending (retried)'}.")
     final = pipeline.process(rec.id)
     if final.status == Status.POSTED:
         return f"Invoice #{rec.id} approved by {decision.actor} and posted."

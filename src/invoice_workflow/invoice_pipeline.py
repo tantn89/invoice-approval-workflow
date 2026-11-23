@@ -17,7 +17,13 @@ from datetime import timedelta
 from typing import Any, TypeVar
 from zoneinfo import ZoneInfo
 
-from .adapters.ports import Approver, Ledger, LlmClient
+from .adapters.ports import (
+    LEDGER_STATUS_POSTED,
+    LEDGER_STATUS_REJECTED,
+    Approver,
+    Ledger,
+    LlmClient,
+)
 from .approval_records import approval_request, ledger_row
 from .approval_routing import route_invoice
 from .evidence_grounding import field_confidence, ground_extraction
@@ -67,8 +73,31 @@ class InvoicePipeline:
             self.store.release(invoice_id)
 
     def resume_all(self) -> list[InvoiceRecord]:
-        """Crash recovery / scheduler tick: run everything that is runnable now."""
-        return [self.process(i) for i in self.store.runnable_ids()]
+        """Crash recovery / scheduler tick: run everything that is runnable now, and write
+        any rejected invoice's ledger row that a crash or outage left unwritten."""
+        done = [self.process(i) for i in self.store.runnable_ids()]
+        return done + [self.record_rejection(i) for i in self.store.rejected_without_ledger_ids()]
+
+    def record_rejection(self, invoice_id: int) -> InvoiceRecord:
+        """Write the ledger row of a rejected invoice exactly once (status `rejected`, with the
+        reviewer), so the ledger is the full audit trail. On a ledger error the invoice stays
+        rejected with no ledger_ref and the next `resume_all` tries again."""
+        if not self.store.claim(invoice_id, self.settings.lease_seconds):
+            return self.store.get(invoice_id)
+        try:
+            rec = self.store.get(invoice_id)
+            if rec.status != Status.REJECTED or rec.ledger_ref is not None:
+                return rec
+            try:
+                ref, already = self._write_ledger_once(rec, LEDGER_STATUS_REJECTED)
+            except (TransientError, PermanentError) as exc:
+                self.store.record_event(rec.id, "rejection_ledger_write_failed", ACTOR,
+                                        {"error": str(exc)})
+                return rec
+            return self.store.set_rejected_ledger_ref(rec.id, ref, ACTOR,
+                                                      {"already_in_ledger": already})
+        finally:
+            self.store.release(invoice_id)
 
     def _run_step(self, rec: InvoiceRecord) -> InvoiceRecord:
         step = {Status.RECEIVED: self._extract, Status.EXTRACTED: self._validate,
@@ -127,7 +156,7 @@ class InvoicePipeline:
             today=today, tolerance=self.settings.amount_tolerance,
             max_age_days=self.settings.max_invoice_age_days, known_vendors=self.known_vendors,
             duplicate_sources=tuple(dupes), grounding=grounding))
-        decision = route_invoice(issues, ex.total, self.settings.auto_approve_threshold)
+        decision = route_invoice(issues, ex.total, self.settings.threshold_for(ex.currency))
         return self.store.transition(
             rec.id, Status.VALIDATED, ACTOR,
             {"issues": [i.code for i in issues], "route": decision.route,
@@ -146,14 +175,20 @@ class InvoicePipeline:
                                      approval_ref=ref)
 
     def _post(self, rec: InvoiceRecord) -> InvoiceRecord:
+        ref, already = self._write_ledger_once(rec, LEDGER_STATUS_POSTED)
+        return self.store.transition(rec.id, Status.POSTED, ACTOR,
+                                     {"already_in_ledger": already, "ledger_ref": ref},
+                                     ledger_ref=ref)
+
+    def _write_ledger_once(self, rec: InvoiceRecord, status: str) -> tuple[str, bool]:
+        """Append the ledger row unless one with this idempotency key exists (a crash after
+        the append). Returns (ledger reference, row already existed)."""
         key = rec.idempotency_key
         ref = self._call(rec, "ledger_lookup", lambda: self.ledger.find_by_idempotency_key(key))
-        detail: dict[str, Any] = {"already_in_ledger": ref is not None}
-        if ref is None:
-            row = ledger_row(rec, self._extraction(rec), self.clock())
-            ref = self._call(rec, "ledger_append", lambda: self.ledger.append(row))
-        detail["ledger_ref"] = ref
-        return self.store.transition(rec.id, Status.POSTED, ACTOR, detail, ledger_ref=ref)
+        if ref is not None:
+            return ref, True
+        row = ledger_row(rec, self._extraction(rec), self.clock(), status)
+        return self._call(rec, "ledger_append", lambda: self.ledger.append(row)), False
 
     @staticmethod
     def _extraction(rec: InvoiceRecord) -> InvoiceExtraction:

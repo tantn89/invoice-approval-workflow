@@ -14,7 +14,13 @@ from collections import deque
 from pathlib import Path
 
 from ..invoice_schemas import normalize_key_part, normalize_vendor
-from .ports import ApprovalDecision, ApprovalRequest, DecisionHandler, LedgerRow
+from .ports import (
+    LEDGER_STATUS_REJECTED,
+    ApprovalDecision,
+    ApprovalRequest,
+    DecisionHandler,
+    LedgerRow,
+)
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +30,8 @@ CREATE TABLE IF NOT EXISTS local_ledger (
     idempotency_key TEXT NOT NULL UNIQUE,
     vendor_key      TEXT NOT NULL,
     number_key      TEXT NOT NULL,
-    row_json        TEXT NOT NULL
+    row_json        TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'posted'
 );
 """
 
@@ -35,6 +42,11 @@ class SqliteLedger:
             db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(db_path, check_same_thread=False, timeout=30)
         self._conn.executescript(LEDGER_DDL)
+        columns = {r[1] for r in self._conn.execute("PRAGMA table_info(local_ledger)")}
+        if "status" not in columns:  # ledgers created before rejected rows were recorded
+            with self._conn:
+                self._conn.execute("ALTER TABLE local_ledger ADD COLUMN status TEXT NOT NULL"
+                                   " DEFAULT 'posted'")
         self._lock = threading.Lock()
 
     def find_by_idempotency_key(self, key: str) -> str | None:
@@ -46,23 +58,28 @@ class SqliteLedger:
     def has_invoice(self, vendor_key: str, number_key: str) -> bool:
         with self._lock:
             row = self._conn.execute(
-                "SELECT 1 FROM local_ledger WHERE vendor_key = ? AND number_key = ?",
-                (vendor_key, number_key)).fetchone()
+                "SELECT 1 FROM local_ledger WHERE vendor_key = ? AND number_key = ?"
+                " AND status != ?",
+                (vendor_key, number_key, LEDGER_STATUS_REJECTED)).fetchone()
         return row is not None
 
     def append(self, row: LedgerRow) -> str:
         with self._lock, self._conn:
             cur = self._conn.execute(
-                "INSERT INTO local_ledger(idempotency_key, vendor_key, number_key, row_json)"
-                " VALUES (?,?,?,?)",
+                "INSERT INTO local_ledger(idempotency_key, vendor_key, number_key, row_json,"
+                " status) VALUES (?,?,?,?,?)",
                 (row.idempotency_key, normalize_vendor(row.vendor_name),
-                 normalize_key_part(row.invoice_number), json.dumps(row.values())))
+                 normalize_key_part(row.invoice_number), json.dumps(row.values()), row.status))
         return f"local:{cur.lastrowid}"
 
     def rows(self) -> list[list[str | int]]:
         with self._lock:
             found = self._conn.execute("SELECT row_json FROM local_ledger ORDER BY row_id")
             return [json.loads(r[0]) for r in found.fetchall()]
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
 
 
 class QueueApprover:

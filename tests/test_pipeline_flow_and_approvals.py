@@ -45,7 +45,16 @@ def test_large_invoice_waits_for_a_human_then_posts_on_approve(harness: Harness,
     assert "already posted" in again and len(harness.ledger.rows()) == 1
 
 
-def test_reject_is_terminal_and_never_posted(harness: Harness, invoice_pdf: bytes) -> None:
+def test_threshold_is_taken_in_the_invoice_currency(harness: Harness,
+                                                    invoice_pdf: bytes) -> None:
+    pipeline = harness.make_pipeline(harness.llm, currency_thresholds={"THB": Decimal("800")})
+    rec, _ = pipeline.ingest("<m5@mail>", "", "inv.pdf", invoice_pdf, "test")
+    assert pipeline.process(rec.id).status == Status.AWAITING_APPROVAL  # THB 899.87 >= 800
+    assert "limit 800" in harness.approver.requests[-1].reasons[0]
+
+
+def test_reject_is_terminal_and_recorded_once_as_rejected(harness: Harness,
+                                                          invoice_pdf: bytes) -> None:
     harness.llm.script = [extraction(vendor_name="Unknown Trading")]
     rec, _ = harness.pipeline.ingest("<m3@mail>", "", "inv.pdf", invoice_pdf, "test")
     waiting = harness.pipeline.process(rec.id)
@@ -53,10 +62,15 @@ def test_reject_is_terminal_and_never_posted(harness: Harness, invoice_pdf: byte
     reasons = harness.approver.requests[-1].reasons
     assert any(r.startswith("unknown_vendor") for r in reasons)
     assert any(r.startswith("value_not_in_pdf") for r in reasons)  # name not in the PDF
-    assert "rejected" in apply_decision(harness.pipeline,
-                                        ApprovalDecision(rec.id, False, "cli:me"))
-    assert harness.store.get(rec.id).status == Status.REJECTED
-    assert harness.pipeline.resume_all() == [] and harness.ledger.rows() == []
+    out = apply_decision(harness.pipeline, ApprovalDecision(rec.id, False, "cli:me"))
+    assert "rejected by cli:me; recorded in the ledger" in out
+    final = harness.store.get(rec.id)
+    assert final.status == Status.REJECTED and final.ledger_ref is not None
+    assert harness.pipeline.resume_all() == []  # nothing left to do, no second row
+    rows = harness.ledger.rows()
+    assert len(rows) == 1 and rows[0][12] == "cli:me" and rows[0][14] == "rejected"
+    events = [e["event"] for e in harness.store.audit_entries(rec.id)]
+    assert events[-1] == "rejection_recorded"
 
 
 def test_same_vendor_and_number_in_another_message_needs_approval(harness: Harness,

@@ -59,8 +59,24 @@ def test_token_file_is_read(tmp_path: Path) -> None:
     assert s.llm_api_token == "guard-local-token-abcdefghijklmnop"
 
 
+def test_currency_thresholds_override_the_flat_threshold(tmp_path: Path) -> None:
+    none = str(tmp_path / "none")
+    default = load_settings({"INVOICE_WORKFLOW_ENV_FILE": none})
+    assert default.threshold_for("VND") == Decimal("25000000")
+    assert default.threshold_for("usd") == Decimal("1000")
+    s = load_settings({"INVOICE_WORKFLOW_ENV_FILE": none, "AUTO_APPROVE_THRESHOLD": "500",
+                       "AUTO_APPROVE_THRESHOLDS": "jpy=150000, VND=12000000"})
+    assert s.threshold_for("JPY") == Decimal("150000") and s.threshold_for("EUR") == Decimal(500)
+    assert load_settings({"INVOICE_WORKFLOW_ENV_FILE": none,
+                          "AUTO_APPROVE_THRESHOLDS": ","}).currency_thresholds == {}
+
+
 @pytest.mark.parametrize("bad", [{"AUTO_APPROVE_THRESHOLD": "lots"},
-                                 {"RETRY_ATTEMPTS": "0"}, {"AMOUNT_TOLERANCE": "-1"}])
+                                 {"RETRY_ATTEMPTS": "0"}, {"AMOUNT_TOLERANCE": "-1"},
+                                 {"AUTO_APPROVE_THRESHOLDS": "VND"},
+                                 {"AUTO_APPROVE_THRESHOLDS": "VND=many"},
+                                 {"AUTO_APPROVE_THRESHOLDS": "DOLLAR=5"},
+                                 {"AUTO_APPROVE_THRESHOLDS": "VND=-1"}])
 def test_malformed_settings_are_rejected(bad: dict[str, str], tmp_path: Path) -> None:
     with pytest.raises(SettingsError):
         load_settings({"INVOICE_WORKFLOW_ENV_FILE": str(tmp_path / "none"), **bad})

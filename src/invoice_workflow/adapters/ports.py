@@ -19,12 +19,16 @@ class LlmClient(Protocol):
         ...
 
 
-# Column order of one ledger row (Google Sheets columns A..N).
+# Column order of one ledger row (Google Sheets columns A..O). `status` is "posted" for an
+# approved invoice and "rejected" for a human rejection, so the ledger is the full audit
+# trail; `decided_by` is "auto" or the human approver/rejecter.
 LEDGER_COLUMNS = (
     "posted_at", "idempotency_key", "invoice_id", "vendor_name", "vendor_tax_id",
     "invoice_number", "invoice_date", "due_date", "currency", "subtotal", "tax", "total",
-    "approved_by", "line_count",
+    "decided_by", "line_count", "status",
 )
+LEDGER_STATUS_POSTED = "posted"
+LEDGER_STATUS_REJECTED = "rejected"
 
 
 @dataclass(frozen=True)
@@ -41,8 +45,9 @@ class LedgerRow:
     subtotal: str
     tax: str
     total: str
-    approved_by: str
+    decided_by: str
     line_count: int
+    status: str = LEDGER_STATUS_POSTED
 
     def values(self) -> list[str | int]:
         return [getattr(self, c) for c in LEDGER_COLUMNS]
@@ -54,7 +59,9 @@ class Ledger(Protocol):
         ...
 
     def has_invoice(self, vendor_key: str, number_key: str) -> bool:
-        """True when a row with this normalized vendor + invoice number exists."""
+        """True when a non-rejected row with this normalized vendor + invoice number exists.
+        Rejected rows are audit records, not booked invoices, so they never make a later
+        invoice a duplicate (a replay of the same delivery is caught by idempotency key)."""
         ...
 
     def append(self, row: LedgerRow) -> str:

@@ -3,7 +3,8 @@
 Happy path: received -> extracted -> validated -> (approved | awaiting_approval)
 awaiting_approval -> approved | rejected; approved -> posted.
 `failed` records the status to retry from (a run exhausted its in-call retries);
-`dead_letter` is terminal and carries a reason. `rejected` is terminal and is not posted.
+`dead_letter` is terminal and carries a reason. `rejected` is terminal and is never posted;
+it still gets one ledger row with status "rejected" (ledger_ref records it) for the audit trail.
 """
 
 from __future__ import annotations

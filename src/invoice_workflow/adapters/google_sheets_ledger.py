@@ -1,6 +1,8 @@
 """Google Sheets ledger over the Sheets v4 REST API with a service account.
 
-Rows go to one tab (default `ledger`, columns A..N = ports.LEDGER_COLUMNS, header in row 1).
+Rows go to one tab (default `ledger`, columns A..O = ports.LEDGER_COLUMNS, header in row 1).
+Only the tab name of the configured range is used; the column span always follows
+LEDGER_COLUMNS, so an older `ledger!A:N` setting keeps working after a column is added.
 Lookups read the tab once per call; that is fine for demo-sized ledgers (thousands of rows).
 """
 
@@ -12,11 +14,12 @@ from urllib.parse import quote
 
 from ..invoice_schemas import normalize_key_part, normalize_vendor
 from ..retry_policy import PermanentError, TransientError
-from .ports import LEDGER_COLUMNS, LedgerRow
+from .ports import LEDGER_COLUMNS, LEDGER_STATUS_REJECTED, LedgerRow
 
 API = "https://sheets.googleapis.com/v4/spreadsheets"
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 COL = {name: i for i, name in enumerate(LEDGER_COLUMNS)}
+LAST_COLUMN = chr(ord("A") + len(LEDGER_COLUMNS) - 1)  # fine while there are <= 26 columns
 
 
 class HttpResponse(Protocol):
@@ -43,11 +46,12 @@ def service_account_session(key_file: Path) -> HttpSession:
 
 class GoogleSheetsLedger:
     def __init__(self, session: HttpSession, spreadsheet_id: str,
-                 range_a1: str = "ledger!A:N") -> None:
+                 range_a1: str = "ledger!A:O") -> None:
         self._s = session
         self._id = spreadsheet_id
-        self._range = range_a1
         self._tab = range_a1.split("!", 1)[0]
+        self._range = f"{self._tab}!A:{LAST_COLUMN}"
+        self._header = f"{self._tab}!A1:{LAST_COLUMN}1"
 
     def _req(self, method: str, path: str, **kwargs: Any) -> Any:
         url = f"{API}/{self._id}{path}"
@@ -87,6 +91,7 @@ class GoogleSheetsLedger:
     def has_invoice(self, vendor_key: str, number_key: str) -> bool:
         return any(normalize_vendor(self._cell(r, "vendor_name")) == vendor_key
                    and normalize_key_part(self._cell(r, "invoice_number")) == number_key
+                   and self._cell(r, "status") != LEDGER_STATUS_REJECTED
                    for r in self._data_rows())
 
     def append(self, row: LedgerRow) -> str:
@@ -105,8 +110,8 @@ class GoogleSheetsLedger:
             self._req("POST", ":batchUpdate",
                       json={"requests": [{"addSheet": {"properties": {"title": self._tab}}}]})
             changed = True
-        if self._values(f"{self._tab}!A1:N1") != [list(LEDGER_COLUMNS)]:
-            self._req("PUT", f"/values/{quote(self._tab + '!A1:N1')}",
+        if self._values(self._header) != [list(LEDGER_COLUMNS)]:
+            self._req("PUT", f"/values/{quote(self._header)}",
                       params={"valueInputOption": "RAW"}, json={"values": [list(LEDGER_COLUMNS)]})
             changed = True
         return changed

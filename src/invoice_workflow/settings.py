@@ -77,12 +77,40 @@ def _int(env: dict[str, str], key: str, default: int, minimum: int = 0) -> int:
     return value
 
 
+DEFAULT_CURRENCY_THRESHOLDS = "VND=25000000"
+
+
+def parse_currency_thresholds(raw: str) -> dict[str, Decimal]:
+    """'VND=25000000, JPY=150000' -> {'VND': Decimal('25000000'), 'JPY': ...}."""
+    out: dict[str, Decimal] = {}
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        code, sep, amount = part.partition("=")
+        code = code.strip().upper()
+        name = "AUTO_APPROVE_THRESHOLDS"
+        if not sep or len(code) != 3 or not code.isalpha():
+            raise SettingsError(f"{name} entry {part!r} must look like VND=25000000")
+        try:
+            value = Decimal(amount.strip())
+        except InvalidOperation as exc:
+            raise SettingsError(f"{name} amount for {code} is not a number") from exc
+        if value < 0:
+            raise SettingsError(f"{name} amount for {code} must not be negative")
+        out[code] = value
+    return out
+
+
 @dataclass(frozen=True)
 class Settings:
     db_path: Path = Path("state/invoices.db")
     known_vendors_file: Path = Path("config/known-vendors.json")
     timezone: str = "Asia/Bangkok"
     auto_approve_threshold: Decimal = Decimal("1000")
+    # Per-currency overrides of auto_approve_threshold (a flat 1000 is meaningless in VND).
+    currency_thresholds: dict[str, Decimal] = field(
+        default_factory=lambda: parse_currency_thresholds(DEFAULT_CURRENCY_THRESHOLDS))
     amount_tolerance: Decimal = Decimal("0.02")
     max_invoice_age_days: int = 365
     max_attachment_bytes: int = 10_000_000
@@ -99,7 +127,11 @@ class Settings:
     telegram_chat_id: str | None = None
     google_sheet_id: str | None = None
     google_service_account_file: Path | None = None
-    google_sheet_range: str = "ledger!A:N"
+    google_sheet_range: str = "ledger!A:O"  # only the tab name is used; columns are fixed
+
+    def threshold_for(self, currency: str) -> Decimal:
+        """Auto-approve limit in the invoice's own currency."""
+        return self.currency_thresholds.get(currency.upper(), self.auto_approve_threshold)
 
     @property
     def telegram_enabled(self) -> bool:
@@ -116,7 +148,8 @@ class Settings:
                 f"ledger={'google-sheets' if self.sheets_enabled else 'local-sqlite'} "
                 f"llm={self.llm_model}@{self.llm_base_url} "
                 f"llm_token={'set' if self.llm_api_token else 'missing'} "
-                f"threshold={self.auto_approve_threshold}")
+                f"threshold={self.auto_approve_threshold} "
+                f"currency_thresholds={ {k: str(v) for k, v in self.currency_thresholds.items()} }")
 
 
 def _read_token_file(env: dict[str, str]) -> str | None:
@@ -135,6 +168,8 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         known_vendors_file=Path(env.get("KNOWN_VENDORS_FILE", "config/known-vendors.json")),
         timezone=env.get("INVOICE_TIMEZONE", "Asia/Bangkok"),
         auto_approve_threshold=_decimal(env, "AUTO_APPROVE_THRESHOLD", "1000"),
+        currency_thresholds=parse_currency_thresholds(
+            env.get("AUTO_APPROVE_THRESHOLDS", DEFAULT_CURRENCY_THRESHOLDS)),
         amount_tolerance=_decimal(env, "AMOUNT_TOLERANCE", "0.02"),
         max_invoice_age_days=_int(env, "MAX_INVOICE_AGE_DAYS", 365, 1),
         max_attachment_bytes=_int(env, "MAX_ATTACHMENT_BYTES", 10_000_000, 1),
@@ -151,5 +186,5 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         telegram_chat_id=env.get("TELEGRAM_CHAT_ID"),
         google_sheet_id=env.get("GOOGLE_SHEET_ID"),
         google_service_account_file=Path(sa).expanduser() if sa else None,
-        google_sheet_range=env.get("GOOGLE_SHEET_RANGE", "ledger!A:N"),
+        google_sheet_range=env.get("GOOGLE_SHEET_RANGE", "ledger!A:O"),
     )

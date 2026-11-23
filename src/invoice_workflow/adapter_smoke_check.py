@@ -2,6 +2,10 @@
 
 - Sheets: ensure the tab and header, append one TEST row, find it, delete it.
 - Telegram: send one TEST approval card, then poll callbacks once WITHOUT applying them.
+
+Known limitation: the Telegram poll shares the app's update offset (same kv key). A real
+Approve/Reject pressed while the smoke check polls is consumed here and NOT applied; press it
+again, or run the smoke check only when no approval card is pending.
 """
 
 from __future__ import annotations

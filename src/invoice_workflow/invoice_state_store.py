@@ -149,6 +149,30 @@ class InvoiceStateStore:
                 (now, *RUNNABLE, Status.FAILED, now)).fetchall()
         return [r["id"] for r in rows]
 
+    def rejected_without_ledger_ids(self) -> list[int]:
+        """Rejected invoices whose audit row is not in the ledger yet (lease free)."""
+        now = self._now()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM invoices WHERE status = ? AND ledger_ref IS NULL"
+                " AND (lease_until IS NULL OR lease_until < ?) ORDER BY id",
+                (Status.REJECTED, now)).fetchall()
+        return [r["id"] for r in rows]
+
+    def set_rejected_ledger_ref(self, invoice_id: int, ledger_ref: str, actor: str,
+                                detail: dict[str, Any]) -> InvoiceRecord:
+        """Record where a rejected invoice's ledger row went. The status stays `rejected`
+        (terminal), so this is an audited field update, not a transition."""
+        with self._tx() as db:
+            cur = db.execute(
+                "UPDATE invoices SET ledger_ref = ?, updated_at = ? WHERE id = ? AND status = ?",
+                (ledger_ref, self._now(), invoice_id, Status.REJECTED))
+            if cur.rowcount != 1:
+                raise ValueError(f"invoice {invoice_id} is not rejected")
+            self._audit(db, invoice_id, "rejection_recorded", actor, Status.REJECTED,
+                        Status.REJECTED, {**detail, "ledger_ref": ledger_ref})
+        return self.get(invoice_id)
+
     def same_vendor_and_number(self, vendor_key: str, number_key: str,
                                exclude_id: int) -> list[int]:
         """Other live invoices with the same vendor + number (rejected/dead-lettered excluded)."""
