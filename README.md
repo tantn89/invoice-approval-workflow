@@ -42,28 +42,32 @@ check goes to a human with the reason; and the ledger gets exactly one row per i
 ## Architecture
 
 ```mermaid
-flowchart LR
-    M[Email webhook<br/>message id + base64 PDF] --> CF
-    F[Watched folder] --> CF
-    M --> N8
-    F --> N8
-    subgraph CF[Code-first build]
-        direction TB
-        CF1[FastAPI intake] --> CF2[pypdf text] --> CF3[extract, ground,<br/>validate, route]
-        CF3 --> CF4[(SQLite: state,<br/>audit log, leases)]
+flowchart TB
+    IN[Email webhook or watched folder<br/>message id + PDF attachment]
+    IN --> CF
+    IN --> N8
+    subgraph CF[Code-first build: Python, FastAPI]
+        CF1[pypdf text, LLM call, schema,<br/>grounding, rules, routing]
+        CF2[(SQLite: state machine,<br/>audit log, leases)]
+        CF1 --- CF2
     end
-    subgraph N8[n8n build]
-        direction TB
-        N1[Webhook node] --> N2[Extract From File] --> N3[Code nodes: ground,<br/>validate, route]
-        N3 --> N4[(n8n_processed tab,<br/>execution history)]
+    subgraph N8[n8n build: 4 workflows, native nodes]
+        N1[Extract From File, LLM call,<br/>Code nodes: same checks]
+        N2[(n8n_processed tab,<br/>execution history)]
+        N1 --- N2
     end
-    CF3 -->|local token| G[llm-api-guard<br/>loopback allowlist proxy]
-    N3 -->|bearer credential| G
+    subgraph SH[Shared by both builds]
+        G[llm-api-guard<br/>loopback allowlist proxy]
+        S[(Google Sheet ledger<br/>one row per invoice,<br/>source = code-first or n8n)]
+        T[One Telegram bot<br/>Approve or Reject cards]
+    end
+    CF --> G
+    CF --> S
+    CF --> T
+    N8 --> G
+    N8 --> S
+    N8 --> T
     G --> L[gpt-4.1-mini<br/>JSON mode, temperature 0]
-    CF3 -->|look up key, append| S[(Google Sheet<br/>ledger tab, one row per invoice,<br/>source = code-first or n8n)]
-    N3 -->|look up key, append| S
-    CF3 <-->|cards; presses approve:N| T[One Telegram bot<br/>inline Approve / Reject]
-    N3 <-->|cards; presses n8n:...| T
     T <--> H((Approver))
 ```
 
