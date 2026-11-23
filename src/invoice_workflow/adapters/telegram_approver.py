@@ -73,15 +73,21 @@ def format_card(req: ApprovalRequest) -> str:
 
 class TelegramApprover:
     """`get_kv`/`set_kv` persist the poll state under `<key_prefix>_update_offset` and
-    `<key_prefix>_handled_updates`. `owns(callback_data)` decides which presses are ours."""
+    `<key_prefix>_handled_updates`. `owns(callback_data)` decides which presses are ours.
+
+    A decision's actor is `telegram:<username>`; `actor_label` replaces the username with a
+    fixed display name (for demos and screenshots, where the approver's handle must not show).
+    """
 
     def __init__(self, token: str, chat_id: str, get_kv: KvGet, set_kv: KvSet,
                  transport: httpx.BaseTransport | None = None, *, key_prefix: str = KEY_PREFIX,
                  owns: Callable[[str], bool] = owned_by_code_first,
+                 actor_label: str | None = None,
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.time) -> None:
         self._base = f"{API}/bot{token}"
         self._chat_id = str(chat_id)
+        self._actor_label = actor_label
         self._get_kv, self._set_kv = get_kv, set_kv
         self._offset_key = f"{key_prefix}_update_offset"
         self._handled_key = f"{key_prefix}_handled_updates"
@@ -180,7 +186,8 @@ class TelegramApprover:
             return False
         approve, invoice_id = parsed
         user = query.get("from") or {}
-        actor = f"telegram:{user.get('username') or user.get('id', 'unknown')}"
+        name = self._actor_label or user.get("username") or user.get("id", "unknown")
+        actor = f"telegram:{name}"
         outcome = handle(ApprovalDecision(invoice_id, approve, actor))
         self._answer(query["id"], outcome)
         self._close_card(message, outcome)

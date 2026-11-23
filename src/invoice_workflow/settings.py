@@ -125,6 +125,8 @@ class Settings:
     webhook_token: str | None = field(default=None, repr=False)
     telegram_bot_token: str | None = field(default=None, repr=False)
     telegram_chat_id: str | None = None
+    # Display name written as `telegram:<label>` instead of the approver's Telegram username.
+    decided_by_label: str | None = None
     google_sheet_id: str | None = None
     google_service_account_file: Path | None = None
     google_sheet_range: str = "ledger!A:P"  # only the tab name is used; columns are fixed
@@ -160,6 +162,16 @@ def _read_token_file(env: dict[str, str]) -> str | None:
     return path.read_text(encoding="utf-8").strip() or None
 
 
+def _label(env: dict[str, str], key: str) -> str | None:
+    """Optional short display name: letters, digits, '.', '_' and '-' only."""
+    value = env.get(key, "").strip()
+    if not value:
+        return None
+    if len(value) > 32 or not all(c.isalnum() or c in "._-" for c in value):
+        raise SettingsError(f"{key} must be 1-32 letters, digits, '.', '_' or '-'")
+    return value
+
+
 def load_settings(environ: dict[str, str] | None = None) -> Settings:
     env = _merged_env(dict(os.environ) if environ is None else environ)
     sa = env.get("GOOGLE_SERVICE_ACCOUNT_FILE")
@@ -184,6 +196,7 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         webhook_token=env.get("WEBHOOK_TOKEN"),
         telegram_bot_token=env.get("TELEGRAM_BOT_TOKEN"),
         telegram_chat_id=env.get("TELEGRAM_CHAT_ID"),
+        decided_by_label=_label(env, "DECIDED_BY_LABEL"),
         google_sheet_id=env.get("GOOGLE_SHEET_ID"),
         google_service_account_file=Path(sa).expanduser() if sa else None,
         google_sheet_range=env.get("GOOGLE_SHEET_RANGE", "ledger!A:P"),

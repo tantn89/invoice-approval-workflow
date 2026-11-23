@@ -80,6 +80,16 @@ def test_poll_applies_only_callbacks_from_the_approver_chat() -> None:
     assert answered == ["ok", "Not accepted here.", "Not accepted here."]
 
 
+def test_actor_label_replaces_the_telegram_username() -> None:
+    fake = TelegramFake([callback(800, CHAT, "reject:5")])
+    seen: list[ApprovalDecision] = []
+    a = TelegramApprover("123:fake-token", CHAT, {}.get, {}.__setitem__,
+                         httpx.MockTransport(fake), actor_label="reviewer",
+                         sleep=lambda _s: None)
+    assert a.poll_decisions(lambda d: seen.append(d) or "ok", 0) == 1
+    assert seen == [ApprovalDecision(5, False, "telegram:reviewer")]
+
+
 def test_poll_leaves_n8n_build_callbacks_unanswered_and_unconfirmed() -> None:
     fake = TelegramFake([callback(200, CHAT, "n8n:approve:0123456789abcdef")])
     state: dict[str, str] = {}

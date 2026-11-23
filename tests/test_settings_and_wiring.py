@@ -52,6 +52,19 @@ def test_sheet_id_without_key_file_stays_on_the_local_ledger(tmp_path: Path) -> 
     assert isinstance(ctx.ledger, SqliteLedger) and isinstance(ctx.approver, TelegramApprover)
 
 
+def test_decided_by_label_is_validated_and_wired(tmp_path: Path) -> None:
+    base = {"INVOICE_WORKFLOW_ENV_FILE": str(tmp_path / "none"),
+            "INVOICE_DB_PATH": str(tmp_path / "s.db")}
+    assert load_settings(base).decided_by_label is None
+    s = load_settings({**base, "DECIDED_BY_LABEL": " reviewer ",
+                       "TELEGRAM_BOT_TOKEN": "1:x", "TELEGRAM_CHAT_ID": "5"})
+    assert s.decided_by_label == "reviewer"
+    approver = build_app(s).approver
+    assert isinstance(approver, TelegramApprover) and approver._actor_label == "reviewer"
+    with pytest.raises(SettingsError, match="DECIDED_BY_LABEL"):
+        load_settings({**base, "DECIDED_BY_LABEL": "a b"})
+
+
 def test_token_file_is_read(tmp_path: Path) -> None:
     token = write_env(tmp_path, "guard-local-token-abcdefghijklmnop\n")
     s = load_settings({"INVOICE_WORKFLOW_ENV_FILE": str(tmp_path / "none"),
