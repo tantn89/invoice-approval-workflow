@@ -173,6 +173,20 @@ class InvoiceStateStore:
                         Status.REJECTED, {**detail, "ledger_ref": ledger_ref})
         return self.get(invoice_id)
 
+    def set_approval_ref(self, invoice_id: int, approval_ref: str, actor: str,
+                         detail: dict[str, Any]) -> InvoiceRecord:
+        """Point a waiting invoice at a newly sent approval card. The status stays
+        `awaiting_approval`, so this is an audited field update, not a transition."""
+        with self._tx() as db:
+            cur = db.execute(
+                "UPDATE invoices SET approval_ref = ?, updated_at = ? WHERE id = ? AND status = ?",
+                (approval_ref, self._now(), invoice_id, Status.AWAITING_APPROVAL))
+            if cur.rowcount != 1:
+                raise ValueError(f"invoice {invoice_id} is not awaiting approval")
+            self._audit(db, invoice_id, "approval_resent", actor, Status.AWAITING_APPROVAL,
+                        Status.AWAITING_APPROVAL, {**detail, "approval_ref": approval_ref})
+        return self.get(invoice_id)
+
     def same_vendor_and_number(self, vendor_key: str, number_key: str,
                                exclude_id: int) -> list[int]:
         """Other live invoices with the same vendor + number (rejected/dead-lettered excluded)."""

@@ -174,6 +174,17 @@ class InvoicePipeline:
                                      {"approval_ref": ref, "reasons": decision["reasons"]},
                                      approval_ref=ref)
 
+    def resend_approval(self, invoice_id: int, actor: str) -> InvoiceRecord:
+        """Send a fresh approval card for an invoice still waiting for a decision, e.g. after
+        a press expired at Telegram before a poller collected it. The old card keeps working:
+        a decision is applied once, whichever card it comes from."""
+        rec = self.store.get(invoice_id)
+        if rec.status != Status.AWAITING_APPROVAL:
+            raise ValueError(f"invoice {invoice_id} is {rec.status.value}, not awaiting approval")
+        req = approval_request(rec.id, self._extraction(rec), _decision(rec)["reasons"])
+        ref = self.approver.request_approval(req)
+        return self.store.set_approval_ref(rec.id, ref, actor, {"previous_ref": rec.approval_ref})
+
     def _post(self, rec: InvoiceRecord) -> InvoiceRecord:
         ref, already = self._write_ledger_once(rec, LEDGER_STATUS_POSTED)
         return self.store.transition(rec.id, Status.POSTED, ACTOR,

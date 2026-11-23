@@ -45,6 +45,23 @@ def test_large_invoice_waits_for_a_human_then_posts_on_approve(harness: Harness,
     assert "already posted" in again and len(harness.ledger.rows()) == 1
 
 
+def test_resend_approval_sends_a_fresh_card_for_a_waiting_invoice_only(
+        harness: Harness, invoice_pdf: bytes) -> None:
+    pipeline = harness.make_pipeline(harness.llm, auto_approve_threshold=Decimal("500"))
+    rec, _ = pipeline.ingest("<m6@mail>", "", "inv.pdf", invoice_pdf, "test")
+    pipeline.process(rec.id)
+    first = harness.approver.requests[-1]
+    again = pipeline.resend_approval(rec.id, "cli")
+    assert len(harness.approver.requests) == 2 and harness.approver.requests[-1] == first
+    assert again.status == Status.AWAITING_APPROVAL and again.approval_ref == f"fake:{rec.id}"
+    last = harness.store.audit_entries(rec.id)[-1]
+    assert last["event"] == "approval_resent" and last["detail"]["previous_ref"] == f"fake:{rec.id}"
+    apply_decision(pipeline, ApprovalDecision(rec.id, True, "telegram:alice"))
+    with pytest.raises(ValueError, match="posted, not awaiting approval"):
+        pipeline.resend_approval(rec.id, "cli")
+    assert len(harness.approver.requests) == 2
+
+
 def test_threshold_is_taken_in_the_invoice_currency(harness: Harness,
                                                     invoice_pdf: bytes) -> None:
     pipeline = harness.make_pipeline(harness.llm, currency_thresholds={"THB": Decimal("800")})

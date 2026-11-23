@@ -66,8 +66,11 @@ def main(argv: list[str] | None = None) -> None:
     w.add_argument("--once", action="store_true")
     w.add_argument("--interval", type=float, default=5.0)
     sub.add_parser("resume", help="run every runnable or due failed invoice once")
-    p = sub.add_parser("poll-approvals", help="apply approval callbacks")
+    p = sub.add_parser("poll-approvals",
+                       help="apply approval callbacks (Telegram drops a press after ~150 s)")
     p.add_argument("--once", action="store_true")
+    ra = sub.add_parser("resend-approval", help="send a fresh approval card for a waiting invoice")
+    ra.add_argument("invoice_id", type=int)
     d = sub.add_parser("decide", help="approve/reject manually (fake approver mode)")
     d.add_argument("invoice_id", type=int)
     d.add_argument("decision", choices=["approve", "reject"])
@@ -102,6 +105,12 @@ def main(argv: list[str] | None = None) -> None:
             print(f"applied {n} decision(s)")
             if args.once:
                 break
+    elif args.cmd == "resend-approval":
+        try:
+            rec = ctx.pipeline.resend_approval(args.invoice_id, "cli")
+        except (KeyError, ValueError) as exc:
+            sys.exit(f"resend-approval: {exc}")
+        print(f"invoice {rec.id}: new approval card sent ({rec.approval_ref})")
     elif args.cmd == "decide":
         print(apply_decision(ctx.pipeline, ApprovalDecision(
             args.invoice_id, args.decision == "approve", f"cli:{args.actor}")))
