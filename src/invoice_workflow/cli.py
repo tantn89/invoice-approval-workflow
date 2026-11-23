@@ -1,0 +1,121 @@
+"""`invoice-workflow` command line: serve, watch a folder, resume, approvals, inspection."""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import logging
+import sys
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from .adapter_smoke_check import check_sheets, check_telegram
+from .adapters.ports import ApprovalDecision
+from .app_wiring import AppContext, build_app
+from .approval_decisions import apply_decision
+from .folder_watch_intake import scan_folder_once, watch_folder
+from .settings import SettingsError, load_settings
+
+log = logging.getLogger("invoice_workflow")
+
+
+def _loop(name: str, fn: Callable[[], object], idle_seconds: float) -> None:
+    """Run `fn` forever; sleep `idle_seconds` between runs and after an error."""
+    while True:
+        try:
+            fn()
+        except Exception as exc:  # keep the worker alive; adapters never put secrets in errors
+            log.error("%s loop error: %s: %s", name, type(exc).__name__, exc)
+            time.sleep(5)
+        time.sleep(idle_seconds)
+
+
+def start_workers(ctx: AppContext, resume_every: float = 30) -> None:
+    """Background threads: resume runnable/failed invoices, long-poll approval callbacks."""
+    def poll() -> None:
+        ctx.approver.poll_decisions(lambda d: apply_decision(ctx.pipeline, d), 30)
+        if not ctx.settings.telegram_enabled:
+            time.sleep(5)  # the fake approver returns at once
+    threading.Thread(target=_loop, args=("resume", ctx.pipeline.resume_all, resume_every),
+                     daemon=True).start()
+    threading.Thread(target=_loop, args=("approvals", poll, 0), daemon=True).start()
+
+
+def cmd_serve(ctx: AppContext, host: str, port: int) -> None:
+    import uvicorn
+
+    from .webhook_api import create_app
+
+    if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
+        sys.exit("refusing to bind a non-loopback address")
+    start_workers(ctx)
+    uvicorn.run(create_app(ctx), host=host, port=port, log_level="info")
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="invoice-workflow")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("serve", help="webhook API + background workers (loopback only)")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8765)
+    w = sub.add_parser("watch-folder", help="ingest PDFs dropped into a folder")
+    w.add_argument("inbox", type=Path)
+    w.add_argument("--once", action="store_true")
+    w.add_argument("--interval", type=float, default=5.0)
+    sub.add_parser("resume", help="run every runnable or due failed invoice once")
+    p = sub.add_parser("poll-approvals", help="apply approval callbacks")
+    p.add_argument("--once", action="store_true")
+    d = sub.add_parser("decide", help="approve/reject manually (fake approver mode)")
+    d.add_argument("invoice_id", type=int)
+    d.add_argument("decision", choices=["approve", "reject"])
+    d.add_argument("--actor", default="cli")
+    sh = sub.add_parser("show", help="print an invoice and its audit trail")
+    sh.add_argument("invoice_id", type=int)
+    c = sub.add_parser("check-adapters", help="live TEST check of Sheets and Telegram")
+    c.add_argument("--only", choices=["sheets", "telegram"])
+    args = ap.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    try:
+        settings = load_settings()
+    except SettingsError as exc:
+        sys.exit(f"config error: {exc}")
+    ctx = build_app(settings)
+    log.info("config: %s", settings.describe())
+
+    if args.cmd == "serve":
+        cmd_serve(ctx, args.host, args.port)
+    elif args.cmd == "watch-folder":
+        if args.once:
+            print(scan_folder_once(args.inbox, ctx.pipeline, settings.max_attachment_bytes))
+        else:
+            watch_folder(args.inbox, ctx.pipeline, settings.max_attachment_bytes, args.interval)
+    elif args.cmd == "resume":
+        for rec in ctx.pipeline.resume_all():
+            print(f"invoice {rec.id}: {rec.status.value}")
+    elif args.cmd == "poll-approvals":
+        while True:
+            n = ctx.approver.poll_decisions(lambda dec: apply_decision(ctx.pipeline, dec), 30)
+            print(f"applied {n} decision(s)")
+            if args.once:
+                break
+    elif args.cmd == "decide":
+        print(apply_decision(ctx.pipeline, ApprovalDecision(
+            args.invoice_id, args.decision == "approve", f"cli:{args.actor}")))
+    elif args.cmd == "show":
+        rec = ctx.store.get(args.invoice_id)
+        print(json.dumps({"id": rec.id, "status": rec.status.value, "last_error": rec.last_error,
+                          "decision": rec.decision_json, "ledger_ref": rec.ledger_ref,
+                          "audit": ctx.store.audit_entries(rec.id)}, indent=2, default=str))
+    elif args.cmd == "check-adapters":
+        if args.only in (None, "sheets"):
+            print(check_sheets(settings))
+        if args.only in (None, "telegram"):
+            print(check_telegram(settings, ctx.store))
+
+
+if __name__ == "__main__":
+    main()
