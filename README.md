@@ -6,8 +6,13 @@ email/PDF → text → LLM extraction (schema-checked, every value grounded in t
 validation rules → auto-approve or Telegram Approve/Reject → ledger row in Google Sheets →
 audit log. The state lives in SQLite, so the workflow survives crashes and duplicate deliveries.
 
-> Work in progress: the code-first build and its measured evaluation are done; the n8n twin
-> comes next.
+There are two builds of the same flow:
+- **Code-first:** this Python package.
+- **n8n:** native n8n nodes on a loopback-only, self-hosted n8n. It writes to the same
+  Sheet ledger, uses the same Telegram bot and calls the same LLM guard. Setup, the
+  approval-polling design and its live run are in [`n8n/README.md`](n8n/README.md).
+
+![n8n intake workflow](docs/media/n8n-canvas.png)
 
 ## Run
 
@@ -45,12 +50,14 @@ That file must be chmod 600; set `INVOICE_WORKFLOW_ENV_FILE` to use another path
 
 ## Ledger
 
-One row per decided invoice in the `ledger` tab, columns A..O: `posted_at, idempotency_key,
+One row per decided invoice in the `ledger` tab, columns A..P: `posted_at, idempotency_key,
 invoice_id, vendor_name, vendor_tax_id, invoice_number, invoice_date, due_date, currency,
-subtotal, tax, total, decided_by, line_count, status`.
+subtotal, tax, total, decided_by, line_count, status, source`.
 
 - `status` is `posted` for approved invoices and `rejected` for human rejections, so the
   ledger is the full audit trail. `decided_by` is `auto` or the reviewer.
+- `source` names the build that wrote the row: `code-first` or `n8n`. Both builds share the
+  ledger, so the duplicate check sees invoices from either build.
 - Duplicate detection (same vendor and invoice number) ignores `rejected` rows. A repeat
   delivery of the same message is still caught by its idempotency key.
 - Rows are written exactly once: the idempotency key is looked up before each append, and a
@@ -61,6 +68,11 @@ subtotal, tax, total, decided_by, line_count, status`.
 Known limitation: `check-adapters` polls Telegram with the app's own update offset. An
 Approve/Reject pressed while it runs is consumed by the check and not applied, so press it
 again, or run the check only when no card is pending.
+
+The n8n build's cards use the same bot. Their button presses carry the `n8n:` prefix, and
+this poller leaves them unanswered for the n8n poller. Run the code-first `poll-approvals`
+after the n8n poller has handled its own presses, which takes about 20 s: the code-first
+poll confirms every queued update.
 
 ## Evaluation
 
@@ -128,8 +140,6 @@ PDFs, each on a fresh DB. Full tables are in
 - **Re-delivery:** sending the same message again created no invoice and made no LLM call.
 - **Latency:** nearly all pipeline time is the LLM call. The guard logged the same
   distribution (p50 3.9 s, p95 6.7 s, max 12.6 s).
-
-## License
 
 ## License
 
