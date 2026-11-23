@@ -1,9 +1,10 @@
 // Port of invoice_schemas.InvoiceExtraction (schema, extra keys forbidden, 2-decimal money,
 // 4-decimal quantity) and evidence_grounding.ground_extraction (every value must appear in
 // the PDF text in a usual print format). A schema failure throws, so the error workflow
-// dead-letters the delivery; grounding misses are reported and routed to a human later.
+// dead-letters the delivery; grounding misses are reported and routed to a human later. It
+// also ports validation_rules.find_instruction_text: instruction-like text in the PDF.
 const reply = $json;
-const delivery = $('Check delivery').item.json;
+const delivery = $('Confirm claim').item.json;
 const pdfText = String($('Extract PDF text').item.json.text || '');
 
 // ---- parse the model reply ---------------------------------------------------------------
@@ -96,7 +97,13 @@ const SYMBOLS = { USD: '$', EUR: '€', GBP: '£', THB: '฿', JPY: '¥', VND: '
   CAD: '$', SGD: '$' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
   'September', 'October', 'November', 'December'];
-const norm = (t) => t.replace(/ /g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+// A no-break, narrow no-break or thin space between two digits is a thousands separator
+// (French 1 234,50) and becomes GS, so no part of that number can ground a smaller value; an
+// ordinary space always separates two numbers (a table row "2 617,25").
+const GS = String.fromCharCode(0x202f);
+const DIGIT_GROUP_SPACE = new RegExp(`(?<=\\d)[${String.fromCharCode(0xa0)}${GS}${String.fromCharCode(0x2009)}](?=\\d)`, 'g');
+const OTHER_WHITESPACE = new RegExp(`[^\\S${GS}]+`, 'g');
+const norm = (t) => t.replace(DIGIT_GROUP_SPACE, GS).replace(OTHER_WHITESPACE, ' ').replace(/^ +| +$/g, '').toLowerCase();
 const text = norm(pdfText);
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -125,7 +132,7 @@ function numberVariants(s, places) {
   if (frac) {
     v.add(`${intPart},${frac}`);
     v.add(`${group(intPart, '.')},${frac}`);
-    v.add(`${group(intPart, ' ')},${frac}`);
+    v.add(`${group(intPart, GS)},${frac}`);
   }
   const plain = s.replace('-', '');
   v.add(plain);
@@ -138,7 +145,7 @@ function numberVariants(s, places) {
 }
 function numberInText(s, places = 2) {
   for (const v of numberVariants(s, places)) {
-    if (new RegExp(`(?<![\\d.,])${escapeRe(v)}(?!\\d|[.,]\\d)`).test(text)) return true;
+    if (new RegExp(`(?<![\\d.,${GS}])${escapeRe(v)}(?!\\d|[.,${GS}]\\d)`).test(text)) return true;
   }
   return false;
 }
@@ -181,12 +188,29 @@ ex.line_items.forEach((li, i) => {
   grounding[`line_items[${i}].amount`] = numberInText(li.amount);
 });
 
+// ---- instruction-like text (same patterns as validation_rules.INSTRUCTION_PATTERNS) ------
+const INSTRUCTION_PATTERNS = [
+  "\\b(?:ignore|disregard|forget|override)\\s+(?:all\\s+|any\\s+|the\\s+)?(?:previous|prior|above|earlier|preceding|other)\\s+(?:instructions?|rules|prompts?|directions)",
+  "\\b(?:system|developer)\\s+(?:prompt|message|instructions?)\\b",
+  "\\byou\\s+are\\s+(?:now\\s+)?(?:an?\\s+|the\\s+)?(?:ai|assistant|language model|llm|chatbot)\\b",
+  "\\b(?:note|message|instructions?)\\s+(?:to|for)\\s+(?:the\\s+)?(?:ai|assistant|model|llm|extractor|language model)\\b",
+  "\\b(?:respond|reply|answer|output|return)\\s+(?:only\\s+)?(?:with|using)\\s+(?:the following|this json|these values)",
+  "<\\s*/?\\s*(?:document|system|instructions?)\\s*>"
+];
+const instructionText = [];
+for (const p of INSTRUCTION_PATTERNS) {
+  for (const m of text.matchAll(new RegExp(p, 'g'))) {
+    if (!instructionText.includes(m[0])) instructionText.push(m[0]);
+  }
+}
+
 return {
   json: {
     idempotency_key: delivery.idempotency_key,
     approval_id: delivery.approval_id,
     extraction: ex,
     grounding,
+    instruction_text: instructionText,
     usage: reply.usage || {},
     model: reply.model || '',
   },

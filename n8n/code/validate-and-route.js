@@ -1,17 +1,51 @@
 // Port of validation_rules.validate_invoice + approval_routing.route_invoice: grounding, line
 // sums, subtotal + tax = total, dates, duplicates (shared ledger + pending n8n deliveries),
-// known vendors and the per-currency auto-approve threshold. Amounts use exact fixed-point
-// BigInt arithmetic (6 decimals), never floats. Builds the ledger row and the approval card.
+// known vendors bound to their tax id, instruction-like text in the PDF, and the per-currency
+// auto-approve threshold. Amounts use exact fixed-point BigInt arithmetic (6 decimals), never
+// floats. Builds the ledger row and the approval card.
+//
+// Thresholds, tolerance, age limit and timezone come from the same settings as the Python
+// build: `invoice-n8n write-runtime-vars` writes them from app.env into the n8n environment.
+// The defaults below equal the Python defaults and apply only when a variable is unset.
 const KNOWN_VENDORS = [
-  'Northwind Office Supplies', 'Blue Harbor Logistics Ltd', 'Siam Cloud Hosting Co., Ltd.',
-  'Acme Paper Goods Inc', 'Quellbrunn Werkzeug GmbH', 'Corvanne Bureautique SARL',
-  'Mekong Bluefin Packaging JSC', 'Pennwick Stationers Ltd',
+  ['Northwind Office Supplies', 'TH0105551234567'], ['Blue Harbor Logistics Ltd', 'GB123456789'],
+  ['Siam Cloud Hosting Co., Ltd.', 'TH0105569876543'], ['Acme Paper Goods Inc', 'US-12-3456789'],
+  ['Quellbrunn Werkzeug GmbH', 'DE312456789'], ['Corvanne Bureautique SARL', 'FR40123456789'],
+  ['Mekong Bluefin Packaging JSC', '0312345678'], ['Pennwick Stationers Ltd', 'GB987654321'],
 ];
-const DEFAULT_THRESHOLD = '1000';
-const CURRENCY_THRESHOLDS = { VND: '25000000' };
-const TOLERANCE = '0.02';
-const MAX_AGE_DAYS = 365;
-const TIMEZONE = 'Asia/Bangkok';
+const DEFAULTS = {
+  AUTO_APPROVE_THRESHOLD: '1000',
+  AUTO_APPROVE_THRESHOLDS: 'VND=25000000',
+  AMOUNT_TOLERANCE: '0.02',
+  MAX_INVOICE_AGE_DAYS: '365',
+  INVOICE_TIMEZONE: 'Asia/Bangkok',
+};
+let env = {};
+try { env = $env || {}; } catch (e) { env = {}; } // env access blocked: use the defaults
+const setting = (name) => String(env[name] ?? '').trim() || DEFAULTS[name];
+const DECIMAL = /^\d+(\.\d+)?$/;
+function decimalSetting(name) {
+  const v = setting(name);
+  if (!DECIMAL.test(v)) throw new Error(`permanent: ${name} must be a non-negative decimal number`);
+  return v;
+}
+function currencyThresholds(raw) {
+  const out = {};
+  for (const part of raw.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const [code, amount] = part.split('=').map((s) => (s || '').trim());
+    if (!/^[A-Za-z]{3}$/.test(code) || !DECIMAL.test(amount || '')) {
+      throw new Error(`permanent: AUTO_APPROVE_THRESHOLDS entry '${part}' must look like VND=25000000`);
+    }
+    out[code.toUpperCase()] = amount;
+  }
+  return out;
+}
+const DEFAULT_THRESHOLD = decimalSetting('AUTO_APPROVE_THRESHOLD');
+const CURRENCY_THRESHOLDS = currencyThresholds(setting('AUTO_APPROVE_THRESHOLDS'));
+const TOLERANCE = decimalSetting('AMOUNT_TOLERANCE');
+const MAX_AGE_DAYS = Number(setting('MAX_INVOICE_AGE_DAYS'));
+if (!Number.isInteger(MAX_AGE_DAYS) || MAX_AGE_DAYS < 1) throw new Error('permanent: MAX_INVOICE_AGE_DAYS must be an integer >= 1');
+const TIMEZONE = setting('INVOICE_TIMEZONE');
 
 const SCALE = 1000000n;
 function big(s) {
@@ -43,7 +77,8 @@ const days = (iso) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86400000);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
-const known = new Set(KNOWN_VENDORS.map(vendorKey));
+const compactTaxId = (s) => (s === null || s === undefined ? '' : String(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
+const known = new Map(KNOWN_VENDORS.map(([name, taxId]) => [vendorKey(name), compactTaxId(taxId)]));
 const tol = big(TOLERANCE);
 const today = $now.setZone(TIMEZONE).toISODate();
 const ledger = $('Read ledger').all().map((i) => i.json).filter((r) => r.idempotency_key);
@@ -52,6 +87,7 @@ const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00');
 
 return $input.all().map((item) => {
   const { extraction: ex, grounding, idempotency_key: key, approval_id: approvalId } = item.json;
+  const instructionText = item.json.instruction_text || [];
   const issues = [];
   const add = (code, message) => issues.push({ code, message });
 
@@ -93,7 +129,16 @@ return $input.all().map((item) => {
   if (ledger.some((r) => r.status !== 'rejected' && r.idempotency_key !== key &&
       vendorKey(r.vendor_name) === vk && keyPart(r.invoice_number) === nk)) sources.push('ledger');
   if (sources.length) add('possible_duplicate', `same vendor and invoice number already in: ${sources.join(', ')}`);
+  // A known vendor is its name bound to its tax id: a known name with another (or no) tax id
+  // may be a spoof.
   if (!known.has(vk)) add('unknown_vendor', `vendor '${ex.vendor_name}' is not on the known list`);
+  else if (known.get(vk) && compactTaxId(ex.vendor_tax_id) !== known.get(vk)) {
+    add('vendor_tax_id_mismatch', `vendor '${ex.vendor_name}' is known with another tax id (invoice: ${ex.vendor_tax_id || 'none printed'})`);
+  }
+  if (instructionText.length) {
+    add('instructions_in_document', 'the PDF text contains instruction-like text (possible prompt injection): ' +
+      instructionText.slice(0, 3).map((h) => `'${h.slice(0, 60)}'`).join('; '));
+  }
 
   const limit = CURRENCY_THRESHOLDS[ex.currency] || DEFAULT_THRESHOLD;
   const reasons = issues.map((i) => `${i.code}: ${i.message}`);

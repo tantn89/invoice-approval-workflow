@@ -41,9 +41,20 @@ def press(update_id: int, data: str, chat: str = CHAT) -> dict[str, Any]:
                     "text": "Invoice card"}}}
 
 
-def pick(updates: list[dict[str, Any]], state: dict[str, Any]) -> dict[str, Any]:
+def pick(updates: list[dict[str, Any]], state: dict[str, Any],
+         approvers: str = "") -> dict[str, Any]:
     return run("pick-n8n-decisions", input=[{"ok": True, "result": updates}],
-               nodes={"Poll state": [{"chat_id": CHAT}]}, staticData=state)
+               nodes={"Poll state": [{"chat_id": CHAT, "approver_user_ids": approvers}]},
+               staticData=state)
+
+
+def save(picked: dict[str, Any], state: dict[str, Any],
+         committed: list[int] | None = None) -> dict[str, Any]:
+    """Save poll state after the Sheets writes of `committed` presses (default: all)."""
+    decisions = [d["json"] for d in picked["result"]]
+    ids = [d["update_id"] for d in decisions] if committed is None else committed
+    return run("save-poll-state", input=[{"update_id": i} for i in ids],
+               nodes={"Pick n8n decisions": decisions}, staticData=state)
 
 
 A = "0123456789abcdef"
@@ -57,11 +68,13 @@ def test_poller_confirms_only_up_to_a_code_first_press_and_applies_presses_once(
     first = pick(updates, {})
     decided = [(d["json"]["approval_id"], d["json"]["approve"]) for d in first["result"]]
     assert decided == [(A, True), (B, False)]
+    assert first["staticData"].get("offset") is None  # nothing committed before the writes
+    saved = save(first, first["staticData"])
     # The code-first press (101) stays unconfirmed for its own poller.
-    assert first["staticData"]["offset"] == 101
-    assert list(first["staticData"]["handled"]) == ["102"]
+    assert saved["staticData"]["offset"] == 101
+    assert list(saved["staticData"]["handled"]) == ["102"]
     # Next tick: Telegram re-sends 101 and 102; 102 is not applied again.
-    second = pick(updates[1:], first["staticData"])
+    second = pick(updates[1:], saved["staticData"])
     assert second["result"] == [] and second["staticData"]["offset"] == 101
 
 
@@ -80,6 +93,8 @@ class N8nPoller:
         picked = run("pick-n8n-decisions", input=[self.queue.get_updates(request)],
                      nodes={"Poll state": [{"chat_id": CHAT}]}, staticData=self.state)
         self.state = picked["staticData"]
+        if picked["result"]:  # the Sheets writes succeed, then Save poll state commits
+            self.state = save(picked, self.state)["staticData"]
         self.decided += [(d["json"]["approval_id"], d["json"]["approve"])
                          for d in picked["result"]]
 
@@ -123,9 +138,10 @@ def test_poller_ignores_other_chats_and_skips_a_failed_poll() -> None:
     assert down["result"] == [] and down["staticData"] == {"offset": 3}
 
 
-def decision(approval_id: str, approve: bool) -> dict[str, Any]:
-    return {"update_id": 1, "query_id": "q", "approve": approve, "approval_id": approval_id,
-            "actor": "telegram:alice", "message_id": 9, "message_text": "card"}
+def decision(approval_id: str, approve: bool, update_id: int = 1) -> dict[str, Any]:
+    return {"update_id": update_id, "query_id": "q", "approve": approve,
+            "approval_id": approval_id, "not_approver": False, "actor": "telegram:alice",
+            "message_id": 9, "message_text": "card"}
 
 
 def delivery(approval_id: str, key: str, status: str = "awaiting_approval") -> dict[str, Any]:
@@ -158,7 +174,8 @@ def test_a_decision_whose_row_is_already_in_the_ledger_is_only_recorded() -> Non
 
 
 def extraction(**over: Any) -> dict[str, Any]:
-    ex = {"vendor_name": "Acme Paper Goods Inc", "vendor_tax_id": None, "invoice_number": "INV-7",
+    ex = {"vendor_name": "Acme Paper Goods Inc", "vendor_tax_id": "US-12-3456789",
+          "invoice_number": "INV-7",
           "invoice_date": "2026-11-01", "due_date": "2026-12-01", "currency": "USD",
           "line_items": [{"description": "Paper", "quantity": "2", "unit_price": "60",
                           "amount": "120"}],
@@ -168,10 +185,11 @@ def extraction(**over: Any) -> dict[str, Any]:
 
 
 def route(ex: dict[str, Any], ledger: list[dict[str, Any]] | None = None,
-          grounding: dict[str, bool] | None = None) -> dict[str, Any]:
+          grounding: dict[str, bool] | None = None, env: dict[str, str] | None = None,
+          instruction_text: list[str] | None = None) -> dict[str, Any]:
     item = {"extraction": ex, "grounding": grounding or {"total": True}, "idempotency_key": "k1",
-            "approval_id": A}
-    out = run("validate-and-route", input=[item],
+            "approval_id": A, "instruction_text": instruction_text or []}
+    out = run("validate-and-route", input=[item], env=env or {},
               nodes={"Read ledger": ledger or [{}], "Read deliveries": [{}]})
     assert "error" not in out, out
     result: dict[str, Any] = out["result"][0]["json"]
@@ -218,7 +236,7 @@ def check(reply: dict[str, Any]) -> dict[str, Any]:
     content = json.dumps(reply)
     return run("schema-and-grounding-check",
                input=[{"choices": [{"message": {"content": content}}], "usage": {"total": 1}}],
-               nodes={"Check delivery": [{"idempotency_key": "k", "approval_id": A}],
+               nodes={"Confirm claim": [{"idempotency_key": "k", "approval_id": A}],
                       "Extract PDF text": [{"text": PDF_TEXT}]})
 
 

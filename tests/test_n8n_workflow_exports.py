@@ -16,9 +16,11 @@ from invoice_workflow.n8n_support.n8n_setup_cli import (
     CREDENTIALS,
     VOLATILE_EXPORT_KEYS,
     WORKFLOW_IDS,
+    rule_vars,
     scrub_export,
 )
 from invoice_workflow.n8n_support.n8n_sheet_tabs import (
+    CLAIMS_TAB,
     DEAD_LETTER_TAB,
     LEDGER_TAB,
     PROCESSED_TAB,
@@ -26,6 +28,8 @@ from invoice_workflow.n8n_support.n8n_sheet_tabs import (
     column_letter,
 )
 from invoice_workflow.n8n_support.n8n_workflow_builder import build_all
+from invoice_workflow.settings import DEFAULT_CURRENCY_THRESHOLDS, Settings
+from invoice_workflow.validation_rules import INSTRUCTION_PATTERNS
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPORT_DIR = ROOT / "n8n" / "workflows"
@@ -114,13 +118,46 @@ def test_exported_nodes_match_the_builder_and_code_sources() -> None:
 def test_sheet_nodes_use_the_shared_ledger_and_n8n_tabs() -> None:
     tabs = {n["parameters"]["sheetName"]["value"] for doc in EXPORTS.values()
             for n in nodes(doc, "n8n-nodes-base.googleSheets")}
-    assert tabs == {LEDGER_TAB, PROCESSED_TAB, DEAD_LETTER_TAB}
+    assert tabs == {LEDGER_TAB, PROCESSED_TAB, CLAIMS_TAB, DEAD_LETTER_TAB}
     for doc in EXPORTS.values():
         for n in nodes(doc, "n8n-nodes-base.googleSheets"):
             p = n["parameters"]
             assert p["authentication"] == "serviceAccount"
             if p["operation"] in ("update", "appendOrUpdate"):
                 assert p["columns"]["matchingColumns"] == ["idempotency_key"]
+            if p["sheetName"]["value"] == CLAIMS_TAB and p["operation"] != "read":
+                assert p["operation"] == "append"  # claims are append-only
+
+
+def test_sheet_calls_retry_except_ledger_appends() -> None:
+    """A ledger append is never retried inside a run: a write that committed before an error
+    would be written twice. Its retry is the next run, which looks the key up first."""
+    for doc in EXPORTS.values():
+        for n in nodes(doc, "n8n-nodes-base.googleSheets"):
+            p = n["parameters"]
+            ledger_append = p["operation"] == "append" and p["sheetName"]["value"] == LEDGER_TAB
+            assert n.get("retryOnFail", False) is not ledger_append, n["name"]
+
+
+def test_intake_answers_after_the_claim_and_stores_no_successful_run() -> None:
+    doc = BY_KEY["intake"]
+    order = ["Check delivery", "Append claims", "Read claims", "Confirm claim",
+             "Claim delivery", "Acknowledge delivery", "Build LLM request"]
+    chain, node = [], "Email webhook"
+    while node in doc["connections"]:  # follow the first output of each node
+        node = doc["connections"][node]["main"][0][0]["node"]
+        chain.append(node)
+    assert [n for n in chain if n in order] == order
+    assert doc["settings"]["saveDataSuccessExecution"] == "none"  # token header + PDF
+    assert BY_KEY["poller"]["settings"]["saveDataSuccessExecution"] == "none"
+
+
+def test_poll_state_is_saved_only_after_the_decision_writes() -> None:
+    conns = BY_KEY["poller"]["connections"]
+    assert conns["Card reply"]["main"][0][0]["node"] == "Save poll state"
+    assert conns["Record decision"]["main"][0][0]["node"] == "Card reply"
+    assert "state.offset" not in _code("poller", "Pick n8n decisions").split(
+        "if (!decisions.length)")[0]  # a decision tick commits nothing before the writes
 
 
 def _code(key: str, name: str) -> str:
@@ -133,12 +170,36 @@ def test_validation_constants_match_the_code_first_build() -> None:
     vendors = json.loads((ROOT / "config" / "known-vendors.json").read_text(encoding="utf-8"))
     listed = re.search(r"KNOWN_VENDORS = \[(.*?)\];", js, re.S)
     assert listed is not None
-    assert re.findall(r"'([^']+)'", listed.group(1)) == [v["name"] for v in vendors]
-    assert "DEFAULT_THRESHOLD = '1000'" in js and "{ VND: '25000000' }" in js
-    assert "TOLERANCE = '0.02'" in js and "MAX_AGE_DAYS = 365" in js
+    pairs = re.findall(r"\['([^']+)', '([^']+)'\]", listed.group(1))
+    assert pairs == [(v["name"], v["tax_id"]) for v in vendors]
+    # The env defaults equal the Python defaults; write-runtime-vars sets the live values.
+    defaults = Settings()
+    expected = {"AUTO_APPROVE_THRESHOLD": str(defaults.auto_approve_threshold),
+                "AUTO_APPROVE_THRESHOLDS": DEFAULT_CURRENCY_THRESHOLDS,
+                "AMOUNT_TOLERANCE": str(defaults.amount_tolerance),
+                "MAX_INVOICE_AGE_DAYS": str(defaults.max_invoice_age_days),
+                "INVOICE_TIMEZONE": defaults.timezone}
+    for name, value in expected.items():
+        assert f"{name}: '{value}'," in js, name
+    assert set(expected) | {"APPROVER_USER_IDS"} == set(rule_vars(defaults))
     for column in LEDGER_COLUMNS:  # the ledger row carries every ledger column
         assert re.search(rf"\b{column}:", js), column
     assert "source: 'n8n'" in js
+
+
+def test_instruction_patterns_match_the_code_first_build() -> None:
+    js = _code("intake", "Schema and grounding check")
+    listed = re.search(r"const INSTRUCTION_PATTERNS = (\[.*?\]);", js, re.S)
+    assert listed is not None
+    assert json.loads(listed.group(1)) == list(INSTRUCTION_PATTERNS)
+
+
+def test_runtime_vars_carry_the_rule_settings() -> None:
+    s = Settings(approver_user_ids=frozenset({"22", "11"}))
+    assert rule_vars(s) == {
+        "AUTO_APPROVE_THRESHOLD": "1000", "AUTO_APPROVE_THRESHOLDS": "VND=25000000",
+        "AMOUNT_TOLERANCE": "0.02", "MAX_INVOICE_AGE_DAYS": "365",
+        "INVOICE_TIMEZONE": "Asia/Bangkok", "APPROVER_USER_IDS": "11,22"}
 
 
 def test_approval_buttons_carry_the_n8n_callback_prefix() -> None:
@@ -210,6 +271,7 @@ def test_prepare_sheet_adds_tabs_header_and_backfills_code_first_rows() -> None:
     assert fake.tabs["ledger"][1][-1] == "code-first"
     assert fake.tabs[PROCESSED_TAB][0][0] == "idempotency_key"
     assert fake.tabs[DEAD_LETTER_TAB][0][0] == "failed_at"
+    assert fake.tabs[CLAIMS_TAB][0] == ["claim_key", "execution_id", "claimed_at"]
     assert SheetTabs(fake, "sheet-id").prepare()["ledger_rows_backfilled"] == 0  # idempotent
 
 

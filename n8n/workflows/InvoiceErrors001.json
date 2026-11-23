@@ -46,6 +46,9 @@
           "name": "Invoice Sheets service account"
         }
       },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "alwaysOutputData": true,
       "executeOnce": true
     },
@@ -114,7 +117,10 @@
           "id": "InvSheetsSvcAcc1",
           "name": "Invoice Sheets service account"
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -204,7 +210,10 @@
           "id": "InvSheetsSvcAcc1",
           "name": "Invoice Sheets service account"
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     }
   ],
   "connections": {
@@ -288,7 +297,7 @@
   "meta": null,
   "nodeGroups": [],
   "pinData": {},
-  "versionId": "6ede0e10-2860-41ff-b63e-cdfc214c1e85",
+  "versionId": "04f06202-2a51-4507-b022-f75ff64ecd69",
   "sourceWorkflowId": null,
   "tags": []
 }

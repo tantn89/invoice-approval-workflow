@@ -1,9 +1,11 @@
 """`invoice-n8n`: set up the loopback n8n instance from the app's own settings.
 
-    invoice-n8n write-runtime-vars   # ~/.config/invoice-workflow/n8n-runtime.vars (600)
+    invoice-n8n write-runtime-vars   # ~/.config/invoice-workflow/n8n-runtime.vars (600):
+                                     # bot token, chat id, sheet id and the rule settings
     invoice-n8n prepare-sheet        # ledger header (A..P), n8n_processed, n8n_dead_letter
     invoice-n8n bootstrap-owner      # owner account + API key; JSON on stdout for the vault
     invoice-n8n import-credentials   # guard, Telegram, Sheets, webhook token -> n8n (encrypted)
+    invoice-n8n import-workflows     # build + import + activate, keeping the poller offset
     invoice-n8n activate             # activate the exported workflows via the public API
     invoice-n8n export               # n8n export:workflow -> n8n/workflows/, instance state removed
     invoice-n8n live-run             # seeded invoices through the live instance (n8n_live_run)
@@ -86,15 +88,30 @@ def _require(value: str | None, name: str) -> str:
     return value
 
 
+def rule_vars(s: Settings) -> dict[str, str]:
+    """The validation and approval settings the n8n Code nodes read from `$env`, taken from
+    the same settings loader as the Python build, so both builds apply the same rules."""
+    thresholds = ",".join(f"{code}={amount}" for code, amount
+                          in sorted(s.currency_thresholds.items()))
+    return {
+        "AUTO_APPROVE_THRESHOLD": str(s.auto_approve_threshold),
+        "AUTO_APPROVE_THRESHOLDS": thresholds,
+        "AMOUNT_TOLERANCE": str(s.amount_tolerance),
+        "MAX_INVOICE_AGE_DAYS": str(s.max_invoice_age_days),
+        "INVOICE_TIMEZONE": s.timezone,
+        "APPROVER_USER_IDS": ",".join(sorted(s.approver_user_ids)),
+    }
+
+
 def cmd_write_runtime_vars(s: Settings) -> None:
-    lines = [
-        f'TELEGRAM_BOT_TOKEN="{_require(s.telegram_bot_token, "TELEGRAM_BOT_TOKEN")}"',
-        f'TELEGRAM_CHAT_ID="{_require(s.telegram_chat_id, "TELEGRAM_CHAT_ID")}"',
-        f'INVOICE_SHEET_ID="{_require(s.google_sheet_id, "GOOGLE_SHEET_ID")}"',
-    ]
-    write_private(RUNTIME_VARS_FILE, "\n".join(lines) + "\n")
-    print(f"wrote {RUNTIME_VARS_FILE} (600): TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, "
-          "INVOICE_SHEET_ID")
+    values = {
+        "TELEGRAM_BOT_TOKEN": _require(s.telegram_bot_token, "TELEGRAM_BOT_TOKEN"),
+        "TELEGRAM_CHAT_ID": _require(s.telegram_chat_id, "TELEGRAM_CHAT_ID"),
+        "INVOICE_SHEET_ID": _require(s.google_sheet_id, "GOOGLE_SHEET_ID"),
+        **{k: _require(v, k) if v else "" for k, v in rule_vars(s).items()},
+    }
+    write_private(RUNTIME_VARS_FILE, "".join(f'{k}="{v}"\n' for k, v in values.items()))
+    print(f"wrote {RUNTIME_VARS_FILE} (600): {', '.join(values)}")
 
 
 def cmd_prepare_sheet(s: Settings) -> None:
@@ -231,6 +248,48 @@ def scrub_export(doc: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def poller_static_data() -> Any:
+    """The live poller's static data (Telegram offset and handled ids), read with the n8n
+    CLI; None when the workflow does not exist yet."""
+    tmp_dir = Path(tempfile.mkdtemp(prefix="n8n-static-"))
+    try:
+        proc = subprocess.run([str(N8N_CLI), "export:workflow",  # noqa: S603
+                               f"--id={WORKFLOW_IDS['poller']}", f"--output={tmp_dir}/p.json"],
+                              capture_output=True, text=True, timeout=300, check=False)
+        path = tmp_dir / "p.json"
+        if proc.returncode != 0 or not path.is_file():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        doc = data[0] if isinstance(data, list) else data
+        return doc.get("staticData")
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def cmd_import_workflows() -> None:
+    """Build the workflows, carry the poller's saved offset over, import and activate. A
+    plain import would replace the poller's static data, and the poller would then confirm
+    (delete) queued presses of the code-first build from offset 0."""
+    from .n8n_workflow_builder import build_all
+
+    with public_api() as api:  # stop the poller first, so its offset cannot move meanwhile
+        for wid in WORKFLOW_IDS.values():
+            api.post(f"/workflows/{wid}/deactivate")
+    static = poller_static_data()
+    tmp_dir = Path(tempfile.mkdtemp(prefix="n8n-import-"))
+    try:
+        for key, doc in build_all().items():
+            if key == "poller" and static:
+                doc = {**doc, "staticData": static}
+            (tmp_dir / f"{doc['id']}.json").write_text(json.dumps(doc), encoding="utf-8")
+        run_n8n_cli("import:workflow", "--separate", f"--input={tmp_dir}")
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    offset = static.get("global", {}).get("offset") if isinstance(static, dict) else None
+    print(f"imported {len(WORKFLOW_IDS)} workflows; poller offset kept: {offset}")
+    cmd_activate()
+
+
 def cmd_export(out_dir: Path) -> None:
     tmp_dir = Path(tempfile.mkdtemp(prefix="n8n-export-"))
     try:
@@ -250,7 +309,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="invoice-n8n")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("write-runtime-vars", "prepare-sheet", "bootstrap-owner",
-                 "import-credentials", "activate"):
+                 "import-credentials", "import-workflows", "activate"):
         sub.add_parser(name)
     exp = sub.add_parser("export", help="n8n export:workflow, minus instance state")
     exp.add_argument("--out", type=Path, default=REPO_ROOT / "n8n" / "workflows")
@@ -276,6 +335,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_bootstrap_owner()
     elif args.cmd == "import-credentials":
         cmd_import_credentials(_settings())
+    elif args.cmd == "import-workflows":
+        cmd_import_workflows()
     elif args.cmd == "activate":
         cmd_activate()
 

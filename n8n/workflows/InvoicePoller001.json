@@ -34,6 +34,12 @@
               "name": "chat_id",
               "value": "={{ $env.TELEGRAM_CHAT_ID }}",
               "type": "string"
+            },
+            {
+              "id": "4159364f-b339-59e1-bab9-7b6ba46616c4",
+              "name": "approver_user_ids",
+              "value": "={{ $env.APPROVER_USER_IDS || '' }}",
+              "type": "string"
             }
           ]
         },
@@ -50,7 +56,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// getUpdates request from the offset kept in workflow static data. timeout=0 (short poll):\n// the schedule is the loop, and a short call keeps the window for a 409 conflict with the\n// code-first long-poller tiny if both ever run at once.\nconst state = $getWorkflowStaticData('global');\nconst request = { timeout: 0, limit: 100, allowed_updates: ['callback_query'] };\nif (state.offset) request.offset = state.offset;\nreturn [{ json: { request, chat_id: String($json.chat_id || '') } }];\n"
+        "jsCode": "// getUpdates request from the offset kept in workflow static data. timeout=0 (short poll):\n// the schedule is the loop, and a short call keeps the window for a 409 conflict with the\n// code-first long-poller tiny if both ever run at once.\nconst state = $getWorkflowStaticData('global');\nconst request = { timeout: 0, limit: 100, allowed_updates: ['callback_query'] };\nif (state.offset) request.offset = state.offset;\nreturn [{\n  json: {\n    request,\n    chat_id: String($json.chat_id || ''),\n    approver_user_ids: String($json.approver_user_ids || ''),\n  },\n}];\n"
       },
       "id": "2abc0940-4e18-5683-91fe-93d78946516b",
       "name": "Poll state",
@@ -89,7 +95,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Non-consuming poll. The bot is shared with the code-first build, and Telegram confirms\n// (deletes) every update below the offset a getUpdates call passes, for every poller. So the\n// offset only advances over a contiguous run of updates this workflow owns (callback data\n// `n8n:...`); the first code-first callback stops it, and that press stays queued for the\n// code-first poller, which does the same for ours. n8n presses behind it are remembered by\n// update_id in static data so they are applied once. Telegram drops an unconfirmed\n// callback_query about 150 s after the press, so a stuck offset clears itself.\nconst HANDLED_RETENTION_S = 3600; // far longer than any update can be sent again\nconst state = $getWorkflowStaticData('global');\nconst settings = $('Poll state').first().json;\nconst resp = $json;\n// Telegram or the network is down (the request node never errors, so the token-bearing URL\n// cannot land in an error record): skip this tick; the next one retries from the same offset.\nif (resp.ok !== true) return [];\n\nconst now = Math.floor(Date.now() / 1000);\nconst handled = state.handled || {};\nlet offset = state.offset || 0;\nlet contiguous = true;\nconst decisions = [];\nfor (const u of resp.result || []) {\n  const q = u.callback_query;\n  const data = q ? String(q.data || '') : '';\n  const ours = !q || data.startsWith('n8n:');\n  if (!ours) { contiguous = false; continue; }\n  if (contiguous) offset = u.update_id + 1;\n  if (!q || handled[u.update_id]) continue;\n  handled[u.update_id] = now;\n  const m = /^n8n:(approve|reject):([0-9a-f]{16})$/.exec(data);\n  const chat = String(q.message?.chat?.id ?? '');\n  if (!m || chat !== settings.chat_id) continue; // malformed or another chat: ignore quietly\n  decisions.push({\n    json: {\n      update_id: u.update_id,\n      query_id: q.id,\n      approve: m[1] === 'approve',\n      approval_id: m[2],\n      actor: `telegram:${q.from?.username || q.from?.id || 'unknown'}`,\n      message_id: q.message?.message_id ?? null,\n      message_text: String(q.message?.text || ''),\n    },\n  });\n}\nfor (const id of Object.keys(handled)) {\n  if (Number(id) < offset || now - handled[id] > HANDLED_RETENTION_S) delete handled[id];\n}\nstate.offset = offset;\nstate.handled = handled;\nreturn decisions;\n"
+        "jsCode": "// Non-consuming poll. The bot is shared with the code-first build, and Telegram confirms\n// (deletes) every update below the offset a getUpdates call passes, for every poller. So the\n// offset only advances over a contiguous run of updates this workflow owns (callback data\n// `n8n:...`); the first code-first callback stops it, and that press stays queued for the\n// code-first poller, which does the same for ours. An unconfirmed callback_query expires\n// about 150 s after the press (per the Bot API server source), so a stuck offset clears.\n//\n// A press is committed (added to `handled`, offset moved past it) only by Save poll state,\n// after its Sheets writes succeeded; until then it is polled again on the next tick. Updates\n// that need no write (other chats, malformed data) are committed here at once. Ids lower than\n// the saved offset (Telegram may renumber after a quiet week) are taken as they come.\nconst HANDLED_RETENTION_S = 3600; // far longer than any update can be sent again\nconst state = $getWorkflowStaticData('global');\nconst settings = $('Poll state').first().json;\nconst resp = $json;\n// Telegram or the network is down. HTTP errors come back as a normal response (neverError)\n// and network errors continue as regular output (onError), so the execution does not fail\n// and, like every successful poller run, is not stored. Skip this tick; the next one retries\n// from the same offset.\nif (resp.ok !== true) return [];\n\nconst now = Math.floor(Date.now() / 1000);\nconst handled = state.handled || {};\nconst approvers = new Set(String(settings.approver_user_ids || '').split(',').map((s) => s.trim()).filter(Boolean));\nconst updates = [];\nconst decisions = [];\nfor (const u of resp.result || []) {\n  const q = u.callback_query;\n  const data = q ? String(q.data || '') : '';\n  const ours = !q || data.startsWith('n8n:');\n  const m = /^n8n:(approve|reject):([0-9a-f]{16})$/.exec(data);\n  const chat = q ? String(q.message?.chat?.id ?? '') : '';\n  const decision = Boolean(ours && q && m && chat === settings.chat_id && !handled[u.update_id]);\n  updates.push({ id: u.update_id, ours, decision });\n  if (!ours || handled[u.update_id]) continue;\n  if (!decision) { handled[u.update_id] = now; continue; } // malformed or another chat\n  const fromId = String(q.from?.id ?? '');\n  decisions.push({\n    json: {\n      update_id: u.update_id,\n      query_id: q.id,\n      approve: m[1] === 'approve',\n      approval_id: m[2],\n      not_approver: approvers.size > 0 && !approvers.has(fromId),\n      actor: `telegram:${q.from?.username || q.from?.id || 'unknown'}`,\n      message_id: q.message?.message_id ?? null,\n      message_text: String(q.message?.text || ''),\n    },\n  });\n}\nconst poll = { updates };\nif (!decisions.length) {\n  // Nothing to write: commit the tick now.\n  let offset = state.offset || 0;\n  for (const u of updates) { if (!u.ours) break; offset = u.id + 1; }\n  for (const id of Object.keys(handled)) {\n    if (Number(id) < offset || now - handled[id] > HANDLED_RETENTION_S) delete handled[id];\n  }\n  state.offset = offset;\n  state.handled = handled;\n  return [];\n}\nstate.handled = handled;\nreturn decisions.map((d) => ({ json: { ...d.json, poll } }));\n"
       },
       "id": "0fb3a2d8-6518-543f-b85c-466688d12496",
       "name": "Pick n8n decisions",
@@ -130,6 +136,9 @@
           "name": "Invoice Sheets service account"
         }
       },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "alwaysOutputData": true,
       "executeOnce": true
     },
@@ -163,12 +172,15 @@
           "name": "Invoice Sheets service account"
         }
       },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "alwaysOutputData": true,
       "executeOnce": true
     },
     {
       "parameters": {
-        "jsCode": "// Turn each button press into an action. Only a delivery still awaiting approval is decided;\n// a second press (or a late press) is answered as already decided. The ledger row is written\n// exactly once: when a crash left it written already, only the delivery status is recorded.\nconst deliveries = $('Read deliveries').all().map((i) => i.json).filter((r) => r.approval_id);\nconst ledgerKeys = new Set($('Read ledger').all().map((i) => i.json.idempotency_key).filter(Boolean));\nconst nowIso = new Date().toISOString().replace(/\\.\\d{3}Z$/, '+00:00');\nconst decidedNow = new Set();\n\nreturn $('Pick n8n decisions').all().map(({ json: d }) => {\n  const row = deliveries.find((r) => String(r.approval_id) === d.approval_id);\n  const base = { ...d, action: 'reply' };\n  if (!row) return { json: { ...base, outcome: 'Unknown invoice.' } };\n  if (row.status !== 'awaiting_approval' || decidedNow.has(d.approval_id)) {\n    return { json: { ...base, outcome: `Already decided (${decidedNow.has(d.approval_id) ? 'just now' : row.status}).` } };\n  }\n  decidedNow.add(d.approval_id);\n  const status = d.approve ? 'posted' : 'rejected';\n  const ledgerRow = { ...JSON.parse(row.ledger_row_json), posted_at: nowIso, decided_by: d.actor, status, source: 'n8n' };\n  const verb = d.approve ? 'Approved' : 'Rejected';\n  return {\n    json: {\n      ...base,\n      action: ledgerKeys.has(row.idempotency_key) ? 'record' : 'write',\n      idempotency_key: row.idempotency_key,\n      status,\n      decided_at: nowIso,\n      ledger_row: ledgerRow,\n      outcome: `${verb} by ${d.actor}: ${d.approve ? 'posted to the ledger' : 'recorded as rejected'}.`,\n    },\n  };\n});\n"
+        "jsCode": "// Turn each button press into an action. Only a delivery still awaiting approval is decided;\n// a second press (or a late press) is answered as already decided, and a press from a user\n// outside APPROVER_USER_IDS is refused. The ledger is the authority: when a crash left a row\n// for this key in the ledger already, only that row's status is recorded for the delivery,\n// even if it contradicts the press (a rejected row stays rejected). Every write and record\n// action carries a claim key; Confirm decision lets one execution act on it.\nconst firstByApproval = new Map();\nfor (const { json: r } of $('Read deliveries').all()) {\n  if (r.approval_id && !firstByApproval.has(String(r.approval_id))) firstByApproval.set(String(r.approval_id), r);\n}\nconst ledgerByKey = new Map();\nfor (const { json: r } of $('Read ledger').all()) {\n  if (r.idempotency_key && !ledgerByKey.has(r.idempotency_key)) ledgerByKey.set(r.idempotency_key, r);\n}\nconst nowIso = new Date().toISOString().replace(/\\.\\d{3}Z$/, '+00:00');\nconst decidedNow = new Set();\n\nreturn $('Pick n8n decisions').all().map(({ json: d }) => {\n  const base = { ...d, action: 'reply', claim_key: `reply:${d.update_id}` };\n  if (d.not_approver) return { json: { ...base, outcome: 'Not an approver for this workflow.' } };\n  const row = firstByApproval.get(d.approval_id);\n  if (!row) return { json: { ...base, outcome: 'Unknown invoice.' } };\n  if (row.status !== 'awaiting_approval' || decidedNow.has(d.approval_id)) {\n    return { json: { ...base, outcome: `Already decided (${decidedNow.has(d.approval_id) ? 'just now' : row.status}).` } };\n  }\n  decidedNow.add(d.approval_id);\n  const claim = { idempotency_key: row.idempotency_key, claim_key: `decision:${row.idempotency_key}`, decided_at: nowIso };\n  const existing = ledgerByKey.get(row.idempotency_key);\n  if (existing) {\n    const status = String(existing.status || 'posted');\n    const wanted = d.approve ? 'posted' : 'rejected';\n    return {\n      json: {\n        ...base, ...claim, action: 'record', status,\n        decided_by: String(existing.decided_by || d.actor),\n        outcome: status === wanted\n          ? `${d.approve ? 'Approved' : 'Rejected'} by ${existing.decided_by || d.actor}: already in the ledger.`\n          : `Already ${status} in the ledger; this press was not applied.`,\n      },\n    };\n  }\n  const status = d.approve ? 'posted' : 'rejected';\n  return {\n    json: {\n      ...base, ...claim, action: 'write', status, decided_by: d.actor,\n      ledger_row: { ...JSON.parse(row.ledger_row_json), posted_at: nowIso, decided_by: d.actor, status, source: 'n8n' },\n      outcome: `${d.approve ? 'Approved' : 'Rejected'} by ${d.actor}: ${d.approve ? 'posted to the ledger' : 'recorded as rejected'}.`,\n    },\n  };\n});\n"
       },
       "id": "fd0a2004-4653-5252-8c82-88ed5337dea0",
       "name": "Apply decision",
@@ -176,6 +188,112 @@
       "typeVersion": 2,
       "position": [
         1680,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// One append-only row in the n8n_claims tab. Google Sheets has no unique constraint, but it\n// does order appended rows: after appending, every competing execution reads the tab back\n// and the first fresh row for a claim key wins (see the Confirm nodes).\nreturn {\n  json: {\n    claim_key: String($json.claim_key),\n    execution_id: String($execution.id),\n    claimed_at: new Date().toISOString(),\n  },\n};\n"
+      },
+      "id": "25686b67-39f4-5405-b542-3a30f541dfc9",
+      "name": "Decision claim row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "n8n_claims"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        }
+      },
+      "id": "6ff78d6e-6302-575a-8701-ecac7fc029a5",
+      "name": "Append decision claims",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2160,
+        200
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "InvSheetsSvcAcc1",
+          "name": "Invoice Sheets service account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "n8n_claims"
+        },
+        "options": {}
+      },
+      "id": "41e03299-862b-535a-b13c-c40c854ef42c",
+      "name": "Read decision claims",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2400,
+        200
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "InvSheetsSvcAcc1",
+          "name": "Invoice Sheets service account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// One-at-a-time guard for overlapping poll runs. The schedule does not wait for a slow run,\n// so two runs can see the same press while the delivery is still awaiting_approval. Each run\n// appended a claim row per decision; rows are in append order, and the first row for a claim\n// key younger than CLAIM_TTL_S wins (an older one is from a run that died). The losing run\n// leaves the press uncommitted and unanswered (action `defer`): the next tick finds it\n// decided, or, if the winner died, takes it over once that claim is stale.\nconst CLAIM_TTL_S = 60;\nconst me = String($execution.id);\nconst now = Date.now();\nconst firstFresh = new Map();\nfor (const { json: c } of $('Read decision claims').all()) {\n  const key = String(c.claim_key || '');\n  if (!key || firstFresh.has(key)) continue;\n  if (now - Date.parse(String(c.claimed_at || '')) <= CLAIM_TTL_S * 1000) {\n    firstFresh.set(key, String(c.execution_id));\n  }\n}\nreturn $('Apply decision').all().map(({ json: d }) => {\n  if (d.action === 'reply' || firstFresh.get(d.claim_key) === me) return { json: d };\n  return { json: { ...d, action: 'defer' } };\n});\n"
+      },
+      "id": "bd513291-c36e-5bc5-b3d7-09fb449e557b",
+      "name": "Confirm decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
         200
       ]
     },
@@ -264,7 +382,7 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
       "position": [
-        1920,
+        2880,
         200
       ]
     },
@@ -278,7 +396,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2160,
+        3120,
         0
       ]
     },
@@ -312,7 +430,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        2400,
+        3360,
         0
       ],
       "credentials": {
@@ -325,14 +443,14 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// The n8n_processed update for a decided delivery (after the ledger append, or directly when\n// the ledger row already existed).\nconst d = $('Apply decision').item.json;\nreturn {\n  json: {\n    idempotency_key: d.idempotency_key,\n    status: d.status,\n    decided_by: d.ledger_row.decided_by,\n    decided_at: d.decided_at,\n  },\n};\n"
+        "jsCode": "// The n8n_processed update for a decided delivery (after the ledger append, or directly when\n// the ledger row already existed, with that row's status).\nconst d = $('Confirm decision').item.json;\nreturn {\n  json: {\n    idempotency_key: d.idempotency_key,\n    status: d.status,\n    decided_by: d.decided_by,\n    decided_at: d.decided_at,\n  },\n};\n"
       },
       "id": "4329e578-5f10-5424-90c9-73fadfc83531",
       "name": "Decision outcome row",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2640,
+        3600,
         200
       ]
     },
@@ -368,7 +486,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        2880,
+        3840,
         200
       ],
       "credentials": {
@@ -376,19 +494,35 @@
           "id": "InvSheetsSvcAcc1",
           "name": "Invoice Sheets service account"
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// What to show the approver: a toast on the button and the outcome appended to the card,\n// which also removes its buttons (editMessageText without reply_markup).\nconst d = $('Apply decision').item.json;\nreturn {\n  json: {\n    query_id: d.query_id,\n    message_id: d.message_id,\n    toast: d.outcome.slice(0, 190),\n    card_text: `${d.message_text}\\n\\n${d.outcome}`.slice(0, 4000),\n  },\n};\n"
+        "jsCode": "// What to show the approver: a toast on the button and the outcome appended to the card,\n// which also removes its buttons (editMessageText without reply_markup). A refused press\n// (not an approver) only gets the toast; its card stays open for a real approver.\nconst d = $('Confirm decision').item.json;\nreturn {\n  json: {\n    update_id: d.update_id,\n    query_id: d.query_id,\n    message_id: d.not_approver ? null : d.message_id,\n    toast: d.outcome.slice(0, 190),\n    card_text: `${d.message_text}\\n\\n${d.outcome}`.slice(0, 4000),\n  },\n};\n"
       },
       "id": "5d7af768-0399-5d81-9e76-348dd090bddc",
       "name": "Card reply",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3120,
+        4080,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Commit the presses that reached this node: their Sheets writes are done (or none were\n// needed), so they are added to `handled`, and the offset moves over the contiguous run of\n// this tick's updates that are ours and committed. A press whose write failed never gets\n// here, so the next tick polls it again; whether or not n8n saves static data of a failed\n// run, no press is lost. This node can run once per branch (write, record, reply); each run\n// commits only its own items. Items pass through to Answer button and Close card.\nconst HANDLED_RETENTION_S = 3600;\nconst state = $getWorkflowStaticData('global');\nconst now = Math.floor(Date.now() / 1000);\nconst handled = state.handled || {};\nfor (const { json } of $input.all()) handled[json.update_id] = now;\nconst { updates } = $('Pick n8n decisions').first().json.poll;\nlet offset = state.offset || 0;\nfor (const u of updates) {\n  if (!u.ours || (u.decision && !handled[u.id])) break;\n  offset = u.id + 1;\n}\nfor (const id of Object.keys(handled)) {\n  if (Number(id) < offset || now - handled[id] > HANDLED_RETENTION_S) delete handled[id];\n}\nstate.offset = offset;\nstate.handled = handled;\nreturn $input.all();\n"
+      },
+      "id": "e323b3dc-68c9-5ed3-9c0e-a62bec3c4f8c",
+      "name": "Save poll state",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4320,
         400
       ]
     },
@@ -406,7 +540,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        3360,
+        4560,
         400
       ],
       "credentials": {
@@ -432,7 +566,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        3600,
+        4800,
         400
       ],
       "credentials": {
@@ -526,6 +660,50 @@
       "main": [
         [
           {
+            "node": "Decision claim row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision claim row": {
+      "main": [
+        [
+          {
+            "node": "Append decision claims",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append decision claims": {
+      "main": [
+        [
+          {
+            "node": "Read decision claims",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read decision claims": {
+      "main": [
+        [
+          {
+            "node": "Confirm decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm decision": {
+      "main": [
+        [
+          {
             "node": "Action",
             "type": "main",
             "index": 0
@@ -606,6 +784,17 @@
       "main": [
         [
           {
+            "node": "Save poll state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save poll state": {
+      "main": [
+        [
+          {
             "node": "Answer button",
             "type": "main",
             "index": 0
@@ -635,7 +824,7 @@
   "meta": null,
   "nodeGroups": [],
   "pinData": {},
-  "versionId": "e4afd775-62de-4875-b9fe-8aa2891fa965",
+  "versionId": "84905ecf-6c00-4169-ab28-ab76a8c4ed67",
   "sourceWorkflowId": null,
   "tags": []
 }

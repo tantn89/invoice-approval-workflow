@@ -1,6 +1,6 @@
-// The n8n_processed row that claims this delivery before any LLM call. The execution id lets
-// the error workflow find the row and mark it dead_letter if a later node fails.
-const d = $('Check delivery').item.json;
+// The n8n_processed row that records the claimed delivery before any LLM call. The execution
+// id lets the error workflow find the row and mark it dead_letter if a later node fails.
+const d = $('Confirm claim').item.json;
 return {
   json: {
     idempotency_key: d.idempotency_key,

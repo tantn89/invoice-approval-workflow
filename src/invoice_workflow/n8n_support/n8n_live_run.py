@@ -72,6 +72,13 @@ class N8nApi:
         data: list[dict[str, Any]] = resp.json().get("data", [])
         return data
 
+    def saves_successful(self, workflow: str) -> bool | None:
+        resp = self._api.get(f"/workflows/{WORKFLOW_IDS[workflow]}")
+        if resp.status_code != 200:
+            return None
+        setting = (resp.json().get("settings") or {}).get("saveDataSuccessExecution")
+        return setting != "none"
+
     def last_id(self, workflow: str) -> int:
         found = self.executions(workflow, 1)
         return int(found[0]["id"]) if found else 0
@@ -135,7 +142,7 @@ def run_step(api: N8nApi, step: Step, truth: dict[str, Any], dataset: Path,
     wall = round(time.monotonic() - started, 3)
     checked = _node_json(ex, "Schema and grounding check")
     routed = _node_json(ex, "Validate and route")
-    ack = _node_json(ex, "Check delivery") or {}
+    ack = _node_json(ex, "Confirm claim") or _node_json(ex, "Check delivery") or {}
     card = _node_json(ex, "Send approval card")
     usage = (checked or {}).get("usage") or {}
     record: dict[str, Any] = {
@@ -201,6 +208,12 @@ def run_live(dataset: Path, out: Path, steps: list[int] | None = None) -> dict[s
     manifest = load_manifest(dataset)
     truth = {t["doc_id"]: t for t in manifest["invoices"]}
     api, token = N8nApi(), webhook_token()
+    if api.saves_successful("intake") is False:
+        raise SystemExit(
+            "the intake workflow does not store successful executions (their data holds the "
+            "webhook token header and the PDF), so a measured run cannot read them back. For "
+            "a measured run, set 'Save successful production executions' to Save in its "
+            "settings, then turn it off again and delete those executions.")
     records = []
     for step in [PLAN[i - 1] for i in steps] if steps else PLAN:
         rec = run_step(api, step, truth[step.doc_id], dataset, token)

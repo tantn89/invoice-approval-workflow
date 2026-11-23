@@ -3,6 +3,9 @@
 - `n8n_processed`: one row per delivery (idempotency key = sha256(message id + attachment
   sha256)). It makes re-delivery a no-op, holds the pending approval state the poller needs,
   and records the outcome.
+- `n8n_claims`: append-only claim rows. Sheets has no unique constraint, but it orders
+  appended rows, so the first fresh row for a claim key decides which execution may go on
+  (a delivery, or the decision on a press). Rows older than a day can be deleted.
 - `n8n_dead_letter`: one row per failed n8n execution, written by the error workflow.
 
 The n8n Google Sheets nodes map fields to these headers by name, so the column tuples here
@@ -24,6 +27,8 @@ PROCESSED_COLUMNS = (
     "invoice_number", "currency", "total", "telegram_message_id", "ledger_row_json",
     "decided_by", "decided_at", "error",
 )
+CLAIMS_TAB = "n8n_claims"
+CLAIMS_COLUMNS = ("claim_key", "execution_id", "claimed_at")
 DEAD_LETTER_TAB = "n8n_dead_letter"
 DEAD_LETTER_COLUMNS = ("failed_at", "workflow", "execution_id", "node", "error",
                        "idempotency_key")
@@ -96,5 +101,6 @@ class SheetTabs:
             "ledger_header_changed": self.ensure_tab(LEDGER_TAB, LEDGER_COLUMNS),
             "ledger_rows_backfilled": self.backfill_ledger_source(),
             "processed_tab_changed": self.ensure_tab(PROCESSED_TAB, PROCESSED_COLUMNS),
+            "claims_tab_changed": self.ensure_tab(CLAIMS_TAB, CLAIMS_COLUMNS),
             "dead_letter_tab_changed": self.ensure_tab(DEAD_LETTER_TAB, DEAD_LETTER_COLUMNS),
         }
