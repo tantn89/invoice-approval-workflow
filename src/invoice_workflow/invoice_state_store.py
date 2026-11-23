@@ -1,0 +1,231 @@
+"""Persistent invoice state: idempotent intake, checked transitions, leases and audit log.
+
+Every status change and its audit entry are written in one transaction, so a crash leaves
+the invoice in its last committed status and the pipeline resumes from there.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from .invoice_state_machine import RUNNABLE, Status, check_transition
+from .sqlite_schema import connect
+
+Clock = Callable[[], datetime]
+
+UPDATABLE = frozenset({
+    "retry_from", "failed_runs", "last_error", "dead_letter_reason", "pdf_text",
+    "extraction_json", "validation_json", "decision_json", "vendor_key", "number_key",
+    "approval_ref", "decided_by", "ledger_ref", "next_attempt_at",
+})
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def idempotency_key(message_id: str, attachment_sha256: str) -> str:
+    """Same message and same attachment bytes -> same key, whatever the delivery count."""
+    return hashlib.sha256(f"{message_id}\n{attachment_sha256}".encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class InvoiceRecord:
+    id: int
+    idempotency_key: str
+    message_id: str
+    filename: str
+    attachment_sha256: str
+    status: Status
+    retry_from: Status | None
+    failed_runs: int
+    last_error: str | None
+    dead_letter_reason: str | None
+    pdf_text: str | None
+    extraction_json: str | None
+    validation_json: str | None
+    decision_json: str | None
+    approval_ref: str | None
+    decided_by: str | None
+    ledger_ref: str | None
+
+    @classmethod
+    def from_row(cls, row: Any) -> InvoiceRecord:
+        return cls(
+            id=row["id"], idempotency_key=row["idempotency_key"], message_id=row["message_id"],
+            filename=row["filename"], attachment_sha256=row["attachment_sha256"],
+            status=Status(row["status"]),
+            retry_from=Status(row["retry_from"]) if row["retry_from"] else None,
+            failed_runs=row["failed_runs"], last_error=row["last_error"],
+            dead_letter_reason=row["dead_letter_reason"], pdf_text=row["pdf_text"],
+            extraction_json=row["extraction_json"], validation_json=row["validation_json"],
+            decision_json=row["decision_json"], approval_ref=row["approval_ref"],
+            decided_by=row["decided_by"], ledger_ref=row["ledger_ref"],
+        )
+
+
+class InvoiceStateStore:
+    def __init__(self, db_path: Path, clock: Clock = utc_now) -> None:
+        self._conn = connect(db_path)
+        self._lock = threading.RLock()
+        self._clock = clock
+
+    def _now(self) -> str:
+        return self._clock().isoformat(timespec="seconds")
+
+    @contextmanager
+    def _tx(self) -> Iterator[Any]:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._conn
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            self._conn.execute("COMMIT")
+
+    def _audit(self, db: Any, invoice_id: int, event: str, actor: str,
+               from_s: str | None, to_s: str | None, detail: dict[str, Any]) -> None:
+        db.execute(
+            "INSERT INTO audit_log(invoice_id, ts, event, from_status, to_status, actor,"
+            " detail_json) VALUES (?,?,?,?,?,?,?)",
+            (invoice_id, self._now(), event, from_s, to_s, actor,
+             json.dumps(detail, default=str, sort_keys=True)))
+
+    def insert_received(self, message_id: str, sender: str, filename: str, pdf: bytes,
+                        actor: str) -> tuple[InvoiceRecord, bool]:
+        """Create the invoice, or return the existing one for a repeated delivery."""
+        sha = hashlib.sha256(pdf).hexdigest()
+        key = idempotency_key(message_id, sha)
+        now = self._now()
+        with self._tx() as db:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO invoices(idempotency_key, message_id, sender, filename,"
+                " attachment_sha256, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                (key, message_id, sender, filename, sha, Status.RECEIVED, now, now))
+            created = cur.rowcount == 1
+            row = db.execute("SELECT * FROM invoices WHERE idempotency_key = ?", (key,)).fetchone()
+            if created:
+                db.execute("INSERT INTO documents(invoice_id, pdf) VALUES (?,?)", (row["id"], pdf))
+                self._audit(db, row["id"], "received", actor, None, Status.RECEIVED,
+                            {"filename": filename, "sha256": sha, "bytes": len(pdf)})
+            else:
+                self._audit(db, row["id"], "duplicate_delivery_ignored", actor, row["status"],
+                            row["status"], {"message_id": message_id})
+        return InvoiceRecord.from_row(row), created
+
+    def get(self, invoice_id: int) -> InvoiceRecord:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM invoices WHERE id = ?",
+                                     (invoice_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"invoice {invoice_id} not found")
+        return InvoiceRecord.from_row(row)
+
+    def pdf_bytes(self, invoice_id: int) -> bytes:
+        with self._lock:
+            row = self._conn.execute("SELECT pdf FROM documents WHERE invoice_id = ?",
+                                     (invoice_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"document for invoice {invoice_id} not found")
+        return bytes(row["pdf"])
+
+    def transition(self, invoice_id: int, target: Status, actor: str,
+                   detail: dict[str, Any] | None = None, expect: Status | None = None,
+                   **fields: Any) -> InvoiceRecord:
+        """Move to `target` and audit it atomically. `expect` guards against races."""
+        unknown = set(fields) - UPDATABLE
+        if unknown:
+            raise ValueError(f"not updatable: {sorted(unknown)}")
+        with self._tx() as db:
+            row = db.execute("SELECT status FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
+            if row is None:
+                raise KeyError(f"invoice {invoice_id} not found")
+            current = Status(row["status"])
+            if expect is not None and current != expect:
+                raise StaleStatus(current, expect)
+            check_transition(current, target)
+            cols = {**fields, "status": target, "updated_at": self._now()}
+            sets = ", ".join(f"{c} = ?" for c in cols)
+            db.execute(f"UPDATE invoices SET {sets} WHERE id = ?",  # noqa: S608 - cols allowlisted
+                       (*cols.values(), invoice_id))
+            self._audit(db, invoice_id, "transition", actor, current, target, detail or {})
+        return self.get(invoice_id)
+
+    def record_event(self, invoice_id: int, event: str, actor: str,
+                     detail: dict[str, Any]) -> None:
+        """Audit a non-transition event (retry attempt, ignored callback, ...)."""
+        with self._tx() as db:
+            self._audit(db, invoice_id, event, actor, None, None, detail)
+
+    def claim(self, invoice_id: int, lease_seconds: int) -> bool:
+        """Take a time-bound lease so two workers never run the same invoice at once.
+        A crashed worker's lease simply expires."""
+        now = self._clock()
+        until = (now + timedelta(seconds=lease_seconds)).isoformat(timespec="seconds")
+        with self._tx() as db:
+            cur = db.execute(
+                "UPDATE invoices SET lease_until = ? WHERE id = ?"
+                " AND (lease_until IS NULL OR lease_until < ?)",
+                (until, invoice_id, now.isoformat(timespec="seconds")))
+            return bool(cur.rowcount == 1)
+
+    def release(self, invoice_id: int) -> None:
+        with self._tx() as db:
+            db.execute("UPDATE invoices SET lease_until = NULL WHERE id = ?", (invoice_id,))
+
+    def runnable_ids(self) -> list[int]:
+        """Invoices the pipeline can advance now (lease free, retry time reached)."""
+        now = self._now()
+        marks = ",".join("?" * len(RUNNABLE))
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT id FROM invoices WHERE (lease_until IS NULL OR lease_until < ?) AND"  # noqa: S608
+                f" (status IN ({marks}) OR (status = ? AND next_attempt_at <= ?)) ORDER BY id",
+                (now, *RUNNABLE, Status.FAILED, now)).fetchall()
+        return [r["id"] for r in rows]
+
+    def same_vendor_and_number(self, vendor_key: str, number_key: str,
+                               exclude_id: int) -> list[int]:
+        """Other live invoices with the same vendor + number (rejected/dead-lettered excluded)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM invoices WHERE vendor_key = ? AND number_key = ? AND id != ?"
+                " AND status NOT IN (?, ?)",
+                (vendor_key, number_key, exclude_id, Status.REJECTED, Status.DEAD_LETTER)
+            ).fetchall()
+        return [r["id"] for r in rows]
+
+    def audit_entries(self, invoice_id: int) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM audit_log WHERE invoice_id = ? ORDER BY id",
+                                      (invoice_id,)).fetchall()
+        return [{**dict(r), "detail": json.loads(r["detail_json"])} for r in rows]
+
+    def get_kv(self, key: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        return None if row is None else str(row["value"])
+
+    def set_kv(self, key: str, value: str) -> None:
+        with self._tx() as db:
+            db.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key)"
+                       " DO UPDATE SET value = excluded.value", (key, value))
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+
+class StaleStatus(RuntimeError):
+    def __init__(self, current: Status, expected: Status) -> None:
+        super().__init__(f"invoice is {current}, expected {expected}")
+        self.current, self.expected = current, expected
