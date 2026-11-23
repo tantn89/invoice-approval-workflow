@@ -100,27 +100,31 @@ Instead, the poller calls `getUpdates` every 20 s with `timeout=0`, and keeps it
 the workflow static data.
 
 **The bot is shared with the code-first build,** and that build may have cards pending.
-Telegram deletes every update below the offset that a `getUpdates` call passes, so the poller
-never consumes those presses:
-- **Contiguous offset:** the offset only advances over a contiguous run of updates the
-  poller owns (callback data `n8n:...`). The first code-first press stops the offset, and
-  that press stays queued for `invoice-workflow poll-approvals`.
-- **No double apply:** n8n presses that sit behind a code-first press are remembered by
-  `update_id` in static data, so each is applied once.
+Telegram has one update queue per bot, and a `getUpdates` call with offset N deletes every
+update below N for every poller. So both pollers follow the same rule and never consume each
+other's presses:
+- **Contiguous offset:** each poller's offset only advances over a contiguous run of updates
+  it owns. n8n owns callback data `n8n:...`; the code-first poller owns every other press.
+  The first press of the other build stops the offset and stays queued for that build.
+- **No double apply:** presses that sit behind the other build's press are remembered by
+  `update_id` (n8n: static data; code-first: its SQLite `kv` table), so each is applied once.
 - **Callback data:** n8n uses `n8n:<action>:<16 hex chars>`, and code-first uses
-  `approve:<int>`. The code-first poller leaves `n8n:` presses unanswered.
+  `approve:<int>`. Each poller leaves the other's presses unanswered.
 
 **Limits:**
 - **Latency:** a decision is applied up to 20 s after the press, plus the run time.
-- **24-hour window:** Telegram keeps unconfirmed updates for 24 h. An n8n press stuck behind
-  an old, unprocessed code-first press is still applied (by `update_id`). But if the
-  code-first press is never collected, the queue cannot shrink below it.
-- **100-update cap:** `getUpdates` returns at most 100 updates. More than 100 queued
-  code-first presses would hide newer n8n presses.
-- **409 conflict:** two pollers calling `getUpdates` at the same moment get HTTP 409. The n8n
-  poll is short, so the window is small. Run the code-first `poll-approvals --once` right
-  after pressing a code-first button: the update is then already queued, and the call
-  returns at once.
+- **150-second window:** the Bot API server drops an unconfirmed `callback_query` about
+  150 s after the press, whether or not a poller has seen it (`add_update(CallbackQuery, …,
+  150, …)` in tdlib/telegram-bot-api). A code-first press is therefore lost unless the
+  code-first build is running (`invoice-workflow serve`, or `poll-approvals` without `--once`)
+  when the button is pressed; `invoice-workflow resend-approval <id>` sends a fresh card. The
+  same expiry also clears a stuck offset, so neither poller can block the other for long.
+- **100-update cap:** `getUpdates` returns at most 100 updates. More than 100 queued presses
+  of the other build would hide newer ones.
+- **409 conflict:** a second long poll terminates a pending one with HTTP 409. The n8n poll
+  uses `timeout=0`, but the server raises it to 3 s when the same offset was polled less than
+  3 s earlier, so the code-first long poll can get a 409 now and then. `serve` logs it and
+  polls again after 5 s; no press is lost, because nothing was confirmed.
 - **Token in the URL:** the Telegram node has no `getUpdates` operation, so the bot token
   reaches that HTTP Request node through the n8n process environment, not a credential.
   - The node never raises on an HTTP error, and a failed poll is simply skipped.
@@ -226,7 +230,9 @@ the unit loads as `EnvironmentFile`. The workflows reference them as `$env.*`.
     thresholds.
 - **Code node tests:** [`tests/test_n8n_code_nodes.py`](../tests/test_n8n_code_nodes.py) runs
   the Code nodes under Node.js with fake n8n globals. It covers the poller offset, decision
-  handling, validation, routing, schema and grounding.
+  handling, validation, routing, schema and grounding. One test runs the n8n poller and the
+  code-first poller against one fake bot queue with Telegram's confirm rule, and checks that
+  neither deletes a press of the other build.
 
 ## Live run (2026-11-23, `invoice-n8n live-run`)
 
@@ -274,5 +280,6 @@ cards. These are the cards titled "Invoice n8n-… needs approval".
 - **Every decision:** `n8n_processed` records the decision.
 - **A second press:** it is answered "Already decided".
 
-The code-first cards ("Invoice #2" and "#3") still belong to the code-first build. Press one,
-then run `invoice-workflow poll-approvals --once` in the clone.
+The code-first cards ("Invoice #2" and "#3") still belong to the code-first build. Start
+`invoice-workflow serve` (or `poll-approvals`) in the clone first, then press: a press made
+while no code-first poller runs expires at Telegram after about 150 s.
