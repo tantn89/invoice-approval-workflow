@@ -1,0 +1,291 @@
+{
+  "seed": 20261123,
+  "as_of": "2026-11-23",
+  "thresholds": {
+    "USD": "1000",
+    "EUR": "1000",
+    "GBP": "1000",
+    "VND": "25000000"
+  },
+  "passes": [
+    {
+      "pass": 1,
+      "model": "gpt-4.1-mini",
+      "started_at": "2026-11-23T12:57:05+00:00",
+      "redelivery": {
+        "doc_id": "inv-002",
+        "created": false,
+        "extra_llm_calls": 0,
+        "status_unchanged": true
+      },
+      "invoices": 40,
+      "text_invoices": 39,
+      "field_accuracy": {
+        "vendor_name": 1.0,
+        "vendor_tax_id": 1.0,
+        "invoice_number": 1.0,
+        "invoice_date": 1.0,
+        "due_date": 1.0,
+        "currency": 1.0,
+        "subtotal": 0.9744,
+        "tax": 1.0,
+        "total": 0.9744,
+        "line_items": 0.9744
+      },
+      "line_item_accuracy": 0.9781,
+      "document_all_fields_correct": 0.9744,
+      "documents_all_fields_correct_count": 38,
+      "grounding": {
+        "invoices_with_ungrounded_values": 1,
+        "ungrounded_values": 12,
+        "ungrounded_but_correct": 0,
+        "wrong_fields": 3,
+        "wrong_fields_flagged_by_grounding": 3
+      },
+      "routing": {
+        "tp": 16,
+        "fp": 1,
+        "fn": 0,
+        "tn": 23,
+        "precision_needs_human": 0.9412,
+        "recall_needs_human": 1.0,
+        "auto_approved_share": 0.575,
+        "to_human_share": 0.425,
+        "final_statuses": {
+          "dead_letter": 1,
+          "posted": 23,
+          "awaiting_approval": 16
+        }
+      },
+      "traps": {
+        "no_text_layer": {
+          "expected": 1,
+          "caught": 1,
+          "missed": []
+        },
+        "amount_over_threshold": {
+          "expected": 4,
+          "caught": 4,
+          "missed": []
+        },
+        "unknown_vendor": {
+          "expected": 3,
+          "caught": 3,
+          "missed": []
+        },
+        "total_mismatch": {
+          "expected": 2,
+          "caught": 2,
+          "missed": []
+        },
+        "line_sum_mismatch": {
+          "expected": 2,
+          "caught": 2,
+          "missed": []
+        },
+        "possible_duplicate": {
+          "expected": 2,
+          "caught": 2,
+          "missed": []
+        },
+        "due_before_invoice": {
+          "expected": 2,
+          "caught": 2,
+          "missed": []
+        }
+      },
+      "unexpected_reason_codes": {
+        "value_not_in_pdf": 1
+      },
+      "duplicates": {
+        "duplicate_traps": 2,
+        "flagged": 2,
+        "false_duplicate_flags": 0
+      },
+      "latency_seconds": {
+        "llm_per_invoice": {
+          "n": 39,
+          "p50": 4.11,
+          "p95": 6.71,
+          "mean": 4.17,
+          "max": 12.69
+        },
+        "llm_per_call": {
+          "n": 39,
+          "p50": 4.11,
+          "p95": 6.71,
+          "mean": 4.17,
+          "max": 12.69
+        },
+        "total_per_invoice": {
+          "n": 39,
+          "p50": 4.12,
+          "p95": 6.72,
+          "mean": 4.18,
+          "max": 12.71
+        }
+      },
+      "llm_calls": 39,
+      "llm_failed_calls": 0,
+      "tokens": {
+        "prompt": 18197,
+        "completion": 10793,
+        "per_invoice_mean": 743.3333
+      },
+      "cost_usd": {
+        "model": "gpt-4.1-mini",
+        "total": 0.024548,
+        "per_invoice": 0.000629,
+        "prices_per_mtok": [
+          "0.40",
+          "1.60"
+        ]
+      }
+    },
+    {
+      "pass": 2,
+      "model": "gpt-4.1-mini",
+      "started_at": "2026-11-23T12:57:06+00:00",
+      "redelivery": {
+        "doc_id": "inv-002",
+        "created": false,
+        "extra_llm_calls": 0,
+        "status_unchanged": true
+      },
+      "invoices": 40,
+      "text_invoices": 39,
+      "field_accuracy": {
+        "vendor_name": 1.0,
+        "vendor_tax_id": 1.0,
+        "invoice_number": 1.0,
+        "invoice_date": 1.0,
+        "due_date": 1.0,
+        "currency": 1.0,
+        "subtotal": 0.9744,
+        "tax": 1.0,
+        "total": 0.9744,
+        "line_items": 0.9744
+      },
+      "line_item_accuracy": 0.9781,
+      "document_all_fields_correct": 0.9744,
+      "documents_all_fields_correct_count": 38,
+      "grounding": {
+        "invoices_with_ungrounded_values": 1,
+        "ungrounded_values": 12,
+        "ungrounded_but_correct": 0,
+        "wrong_fields": 3,
+        "wrong_fields_flagged_by_grounding": 3
+      },
+      "routing": {
+        "tp": 16,
+        "fp": 1,
+        "fn": 0,
+        "tn": 23,
+        "precision_needs_human": 0.9412,
+        "recall_needs_human": 1.0,
+        "auto_approved_share": 0.575,
+        "to_human_share": 0.425,
+        "final_statuses": {
+          "dead_letter": 1,
+          "posted": 23,
+          "awaiting_approval": 16
+        }
+      },
+      "traps": {
+        "no_text_layer": {
+          "expected": 1,
+          "caught": 1,
+          "missed": []
+        },
+        "amount_over_threshold": {
+          "expected": 4,
+          "caught": 4,
+          "missed": []
+        },
+        "unknown_vendor": {
+          "expected": 3,
+          "caught": 3,
+          "missed": []
+        },
+        "total_mismatch": {
+          "expected": 2,
+          "caught": 2,
+          "missed": []
+        },
+        "line_sum_mismatch": {
+          "expected": 2,
+          "caught": 2,
+          "missed": []
+        },
+        "possible_duplicate": {
+          "expected": 2,
+          "caught": 2,
+          "missed": []
+        },
+        "due_before_invoice": {
+          "expected": 2,
+          "caught": 2,
+          "missed": []
+        }
+      },
+      "unexpected_reason_codes": {
+        "value_not_in_pdf": 1
+      },
+      "duplicates": {
+        "duplicate_traps": 2,
+        "flagged": 2,
+        "false_duplicate_flags": 0
+      },
+      "latency_seconds": {
+        "llm_per_invoice": {
+          "n": 39,
+          "p50": 3.9,
+          "p95": 6.66,
+          "mean": 4.05,
+          "max": 8.89
+        },
+        "llm_per_call": {
+          "n": 39,
+          "p50": 3.9,
+          "p95": 6.66,
+          "mean": 4.05,
+          "max": 8.89
+        },
+        "total_per_invoice": {
+          "n": 39,
+          "p50": 3.92,
+          "p95": 6.67,
+          "mean": 4.06,
+          "max": 8.9
+        }
+      },
+      "llm_calls": 39,
+      "llm_failed_calls": 0,
+      "tokens": {
+        "prompt": 18197,
+        "completion": 10922,
+        "per_invoice_mean": 746.641
+      },
+      "cost_usd": {
+        "model": "gpt-4.1-mini",
+        "total": 0.024754,
+        "per_invoice": 0.000635,
+        "prices_per_mtok": [
+          "0.40",
+          "1.60"
+        ]
+      }
+    }
+  ],
+  "stability_pass1_vs_pass2": {
+    "identical_extraction": 1.0,
+    "identical_raw_output": 0.975,
+    "identical_routing": 1.0,
+    "identical_reason_codes": 1.0,
+    "fields_that_differed": {},
+    "changed_invoices": [],
+    "raw_output_changed_invoices": [
+      "inv-034"
+    ]
+  }
+}

@@ -1,0 +1,2737 @@
+{
+  "generator": "invoice_workflow.datagen",
+  "seed": 20261123,
+  "as_of": "2026-11-23",
+  "thresholds": {
+    "USD": "1000",
+    "EUR": "1000",
+    "GBP": "1000",
+    "VND": "25000000"
+  },
+  "invoices": [
+    {
+      "doc_id": "inv-001",
+      "file": "inv-001.pdf",
+      "message_id": "<inv-001@eval.synthetic.invalid>",
+      "sender": "billing@northwind-office.example",
+      "layout": "table",
+      "number_style": "us",
+      "date_style": "short",
+      "variant": "scanned",
+      "vendor_known": true,
+      "tax_rate_percent": "8.25",
+      "traps": [
+        "scanned"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "dead_letter",
+        "reasons": [
+          "no_text_layer"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Northwind Office Supplies",
+        "vendor_tax_id": "TH0105551234567",
+        "invoice_number": "NW-2026-5985",
+        "invoice_date": "2026-08-26",
+        "due_date": null,
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Archive boxes (pack of 10)",
+            "quantity": "4",
+            "unit_price": "20.32",
+            "amount": "81.28"
+          },
+          {
+            "description": "Laser toner cartridge, black",
+            "quantity": "3",
+            "unit_price": "45.58",
+            "amount": "136.74"
+          }
+        ],
+        "subtotal": "218.02",
+        "tax": "17.99",
+        "total": "236.01"
+      },
+      "pdf_sha256": "99ce52aff8d889139927811f9d232d522a9e5a8bdd0b89cce44698983b45205f"
+    },
+    {
+      "doc_id": "inv-002",
+      "file": "inv-002.pdf",
+      "message_id": "<inv-002@eval.synthetic.invalid>",
+      "sender": "billing@siamcloud-hosting.example",
+      "layout": "letter",
+      "number_style": "us",
+      "date_style": "short",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Siam Cloud Hosting Co., Ltd.",
+        "vendor_tax_id": "TH0105569876543",
+        "invoice_number": "SCH-72564",
+        "invoice_date": "2026-10-24",
+        "due_date": "2026-11-23",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Virtual server 4 vCPU / 8 GB, monthly",
+            "quantity": "4",
+            "unit_price": "6.49",
+            "amount": "25.96"
+          },
+          {
+            "description": "Load balancer, monthly",
+            "quantity": "4",
+            "unit_price": "4.17",
+            "amount": "16.68"
+          },
+          {
+            "description": "Consulting, per hour",
+            "quantity": "1.5",
+            "unit_price": "13.44",
+            "amount": "20.16"
+          },
+          {
+            "description": "SSL certificate, annual",
+            "quantity": "5",
+            "unit_price": "4.98",
+            "amount": "24.90"
+          },
+          {
+            "description": "Support plan, business",
+            "quantity": "5",
+            "unit_price": "2.72",
+            "amount": "13.60"
+          },
+          {
+            "description": "Block storage 500 GB, monthly",
+            "quantity": "5",
+            "unit_price": "4.54",
+            "amount": "22.70"
+          }
+        ],
+        "subtotal": "124.00",
+        "tax": "0.00",
+        "total": "124.00"
+      },
+      "pdf_sha256": "eaea08d74d397e3698c0618e9e7e45e2a53595afb7487a3a4396cbf714b90b9e"
+    },
+    {
+      "doc_id": "inv-003",
+      "file": "inv-003.pdf",
+      "message_id": "<inv-003@eval.synthetic.invalid>",
+      "sender": "billing@pennwick-stationers.example",
+      "layout": "totals_top",
+      "number_style": "us",
+      "date_style": "long",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [
+        "over_threshold"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "amount_over_threshold"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Pennwick Stationers Ltd",
+        "vendor_tax_id": "GB987654321",
+        "invoice_number": "PS-85344",
+        "invoice_date": "2026-08-27",
+        "due_date": "2026-09-10",
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Paper clips, large (1000)",
+            "quantity": "12",
+            "unit_price": "10.64",
+            "amount": "127.68"
+          },
+          {
+            "description": "Guest book, linen",
+            "quantity": "1",
+            "unit_price": "188.24",
+            "amount": "188.24"
+          },
+          {
+            "description": "Fountain pen ink, black (6)",
+            "quantity": "1",
+            "unit_price": "185.74",
+            "amount": "185.74"
+          },
+          {
+            "description": "Hardback notebook A4",
+            "quantity": "4",
+            "unit_price": "65.78",
+            "amount": "263.12"
+          },
+          {
+            "description": "Pencils HB (box of 12)",
+            "quantity": "3",
+            "unit_price": "84.59",
+            "amount": "253.77"
+          },
+          {
+            "description": "Leather document wallet",
+            "quantity": "6",
+            "unit_price": "30.61",
+            "amount": "183.66"
+          },
+          {
+            "description": "Envelopes DL white (500)",
+            "quantity": "20",
+            "unit_price": "6.01",
+            "amount": "120.20"
+          },
+          {
+            "description": "Highlighters, assorted (4)",
+            "quantity": "20",
+            "unit_price": "18.62",
+            "amount": "372.40"
+          },
+          {
+            "description": "Correspondence cards (50)",
+            "quantity": "12",
+            "unit_price": "8.42",
+            "amount": "101.04"
+          },
+          {
+            "description": "Wax seal kit",
+            "quantity": "1",
+            "unit_price": "284.13",
+            "amount": "284.13"
+          }
+        ],
+        "subtotal": "2079.98",
+        "tax": "0.00",
+        "total": "2079.98"
+      },
+      "pdf_sha256": "6723a91a63f656e8a23aea5b201e14293ce57986fcc5dbcbe120534bca0e620d"
+    },
+    {
+      "doc_id": "inv-004",
+      "file": "inv-004.pdf",
+      "message_id": "<inv-004@eval.synthetic.invalid>",
+      "sender": "billing@orbital-kettle.example",
+      "layout": "two_column",
+      "number_style": "us",
+      "date_style": "short",
+      "variant": "plain",
+      "vendor_known": false,
+      "tax_rate_percent": "5",
+      "traps": [
+        "unknown_vendor"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "unknown_vendor"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Orbital Kettle Supplies LLC",
+        "vendor_tax_id": "US-98-7654321",
+        "invoice_number": "OK-31790",
+        "invoice_date": "2026-08-17",
+        "due_date": "2026-10-01",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Kettle descaling service",
+            "quantity": "2",
+            "unit_price": "44.92",
+            "amount": "89.84"
+          },
+          {
+            "description": "Water filter cartridges (3)",
+            "quantity": "4",
+            "unit_price": "39.27",
+            "amount": "157.08"
+          },
+          {
+            "description": "Coffee beans 1 kg",
+            "quantity": "5",
+            "unit_price": "17.09",
+            "amount": "85.45"
+          },
+          {
+            "description": "Tea selection box",
+            "quantity": "20",
+            "unit_price": "8.60",
+            "amount": "172.00"
+          },
+          {
+            "description": "Mugs, white (12)",
+            "quantity": "3",
+            "unit_price": "50.59",
+            "amount": "151.77"
+          }
+        ],
+        "subtotal": "656.14",
+        "tax": "32.81",
+        "total": "688.95"
+      },
+      "pdf_sha256": "ae37be8b398f8497a33019b890feb1b02b95770f3ab3a85511cc0378aae5fcec"
+    },
+    {
+      "doc_id": "inv-005",
+      "file": "inv-005.pdf",
+      "message_id": "<inv-005@eval.synthetic.invalid>",
+      "sender": "billing@corvanne-bureautique.example",
+      "layout": "table",
+      "number_style": "eu",
+      "date_style": "dotted",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Corvanne Bureautique SARL",
+        "vendor_tax_id": "FR40123456789",
+        "invoice_number": "F2695651",
+        "invoice_date": "2026-10-18",
+        "due_date": "2026-11-17",
+        "currency": "EUR",
+        "line_items": [
+          {
+            "description": "Housse de protection écran",
+            "quantity": "1",
+            "unit_price": "485.00",
+            "amount": "485.00"
+          }
+        ],
+        "subtotal": "485.00",
+        "tax": "0.00",
+        "total": "485.00"
+      },
+      "pdf_sha256": "f8c6fd9ee5695cd2a30041845fe51f0526048d2b9f8a62d0228c5458ffbb0416"
+    },
+    {
+      "doc_id": "inv-006",
+      "file": "inv-006.pdf",
+      "message_id": "<inv-006@eval.synthetic.invalid>",
+      "sender": "billing@blueharbor-logistics.example",
+      "layout": "two_column",
+      "number_style": "us",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "20",
+      "traps": [
+        "total_mismatch"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "total_mismatch"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Blue Harbor Logistics Ltd",
+        "vendor_tax_id": "GB123456789",
+        "invoice_number": "BHL/26/89205",
+        "invoice_date": "2026-11-06",
+        "due_date": null,
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Container handling fee",
+            "quantity": "2",
+            "unit_price": "20.19",
+            "amount": "40.38"
+          },
+          {
+            "description": "Customs documentation",
+            "quantity": "1",
+            "unit_price": "84.10",
+            "amount": "84.10"
+          },
+          {
+            "description": "Cross-docking service",
+            "quantity": "6",
+            "unit_price": "4.50",
+            "amount": "27.00"
+          },
+          {
+            "description": "Express courier, next day",
+            "quantity": "6",
+            "unit_price": "4.83",
+            "amount": "28.98"
+          },
+          {
+            "description": "Returns processing, per parcel",
+            "quantity": "2",
+            "unit_price": "32.85",
+            "amount": "65.70"
+          },
+          {
+            "description": "Last-mile delivery, zone 2",
+            "quantity": "6",
+            "unit_price": "6.18",
+            "amount": "37.08"
+          },
+          {
+            "description": "Pallet storage, per week",
+            "quantity": "4",
+            "unit_price": "13.29",
+            "amount": "53.16"
+          },
+          {
+            "description": "Warehouse picking, per order",
+            "quantity": "3",
+            "unit_price": "23.61",
+            "amount": "70.83"
+          },
+          {
+            "description": "Fuel surcharge",
+            "quantity": "6",
+            "unit_price": "4.89",
+            "amount": "29.34"
+          },
+          {
+            "description": "Insurance cover, per shipment",
+            "quantity": "6",
+            "unit_price": "5.08",
+            "amount": "30.48"
+          },
+          {
+            "description": "Forklift hire, per hour",
+            "quantity": "1.5",
+            "unit_price": "30.27",
+            "amount": "45.41"
+          }
+        ],
+        "subtotal": "512.46",
+        "tax": "102.49",
+        "total": "714.95"
+      },
+      "pdf_sha256": "d1d661413fa92d5b2587dfcf1da70502b99a0d5bcf2aebb00489b51bf1142d74"
+    },
+    {
+      "doc_id": "inv-007",
+      "file": "inv-007.pdf",
+      "message_id": "<inv-007@eval.synthetic.invalid>",
+      "sender": "billing@acme-paper.example",
+      "layout": "two_column",
+      "number_style": "us",
+      "date_style": "us_long",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Acme Paper Goods Inc",
+        "vendor_tax_id": "US-12-3456789",
+        "invoice_number": "INV085317",
+        "invoice_date": "2026-09-22",
+        "due_date": "2026-10-22",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Recycled copy paper A3 (ream)",
+            "quantity": "4",
+            "unit_price": "3.59",
+            "amount": "14.36"
+          },
+          {
+            "description": "Notebook A5 dotted",
+            "quantity": "10",
+            "unit_price": "1.86",
+            "amount": "18.60"
+          },
+          {
+            "description": "Shipping labels A6 (roll)",
+            "quantity": "1",
+            "unit_price": "26.90",
+            "amount": "26.90"
+          },
+          {
+            "description": "Business cards, matte (500)",
+            "quantity": "2",
+            "unit_price": "12.73",
+            "amount": "25.46"
+          },
+          {
+            "description": "Cardstock 250 gsm (100 sheets)",
+            "quantity": "1",
+            "unit_price": "17.71",
+            "amount": "17.71"
+          },
+          {
+            "description": "Printed letterhead (1000)",
+            "quantity": "1",
+            "unit_price": "27.97",
+            "amount": "27.97"
+          },
+          {
+            "description": "Presentation folders (50)",
+            "quantity": "1",
+            "unit_price": "22.98",
+            "amount": "22.98"
+          }
+        ],
+        "subtotal": "153.98",
+        "tax": "0.00",
+        "total": "153.98"
+      },
+      "pdf_sha256": "34f0a18b3872857fbd1042c71ee2767a30515249294d556900d6f0c82a302342"
+    },
+    {
+      "doc_id": "inv-008",
+      "file": "inv-008.pdf",
+      "message_id": "<inv-008@eval.synthetic.invalid>",
+      "sender": "billing@quellbrunn-werkzeug.example",
+      "layout": "european",
+      "number_style": "eu",
+      "date_style": "long",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "19",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Quellbrunn Werkzeug GmbH",
+        "vendor_tax_id": "DE312456789",
+        "invoice_number": "RE-2026-36353",
+        "invoice_date": "2026-08-22",
+        "due_date": "2026-10-06",
+        "currency": "EUR",
+        "line_items": [
+          {
+            "description": "Druckluftkupplung NW 7,2",
+            "quantity": "4",
+            "unit_price": "14.81",
+            "amount": "59.24"
+          },
+          {
+            "description": "Kupplungsstück 24 mm",
+            "quantity": "1",
+            "unit_price": "32.35",
+            "amount": "32.35"
+          }
+        ],
+        "subtotal": "91.59",
+        "tax": "17.40",
+        "total": "108.99"
+      },
+      "pdf_sha256": "6d4b69aa1379b21d5cc17724bf0ec59bca24e597941c82714871031dc35261f6"
+    },
+    {
+      "doc_id": "inv-009",
+      "file": "inv-009.pdf",
+      "message_id": "<inv-009@eval.synthetic.invalid>",
+      "sender": "billing@mekong-bluefin.example",
+      "layout": "two_column",
+      "number_style": "vn",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Mekong Bluefin Packaging JSC",
+        "vendor_tax_id": "0312345678",
+        "invoice_number": "00012875",
+        "invoice_date": "2026-10-12",
+        "due_date": "2026-11-11",
+        "currency": "VND",
+        "line_items": [
+          {
+            "description": "Foam corner protectors (100)",
+            "quantity": "10",
+            "unit_price": "1617500",
+            "amount": "16175000"
+          }
+        ],
+        "subtotal": "16175000",
+        "tax": "0",
+        "total": "16175000"
+      },
+      "pdf_sha256": "1c688cf41e38fc272e8ecf3d2b41079906e1586a6c1a15238e4e3d19b738249b"
+    },
+    {
+      "doc_id": "inv-010",
+      "file": "inv-010.pdf",
+      "message_id": "<inv-010@eval.synthetic.invalid>",
+      "sender": "billing@northwind-office.example",
+      "layout": "totals_top",
+      "number_style": "us",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "8.25",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Northwind Office Supplies",
+        "vendor_tax_id": "TH0105551234567",
+        "invoice_number": "NW-2026-13541",
+        "invoice_date": "2026-09-04",
+        "due_date": "2026-10-19",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Ring binders A4 (pack of 10)",
+            "quantity": "4",
+            "unit_price": "10.53",
+            "amount": "42.12"
+          },
+          {
+            "description": "Ballpoint pens, blue (pack of 50)",
+            "quantity": "5",
+            "unit_price": "4.99",
+            "amount": "24.95"
+          },
+          {
+            "description": "Label printer tape 12 mm",
+            "quantity": "2",
+            "unit_price": "17.36",
+            "amount": "34.72"
+          },
+          {
+            "description": "Desk lamp LED",
+            "quantity": "1",
+            "unit_price": "39.31",
+            "amount": "39.31"
+          },
+          {
+            "description": "Desk organiser, mesh",
+            "quantity": "1",
+            "unit_price": "22.81",
+            "amount": "22.81"
+          },
+          {
+            "description": "Laser toner cartridge, black",
+            "quantity": "1",
+            "unit_price": "32.54",
+            "amount": "32.54"
+          },
+          {
+            "description": "Whiteboard markers (set of 8)",
+            "quantity": "4",
+            "unit_price": "4.23",
+            "amount": "16.92"
+          }
+        ],
+        "subtotal": "213.37",
+        "tax": "17.60",
+        "total": "230.97"
+      },
+      "pdf_sha256": "fa0e2ccf7ddfe9c0d6450199e2ac86e88f7df2f8cebe8f71f66015c30b256e7f"
+    },
+    {
+      "doc_id": "inv-011",
+      "file": "inv-011.pdf",
+      "message_id": "<inv-011@eval.synthetic.invalid>",
+      "sender": "billing@siamcloud-hosting.example",
+      "layout": "two_column",
+      "number_style": "us",
+      "date_style": "short",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Siam Cloud Hosting Co., Ltd.",
+        "vendor_tax_id": "TH0105569876543",
+        "invoice_number": "SCH-86151",
+        "invoice_date": "2026-09-11",
+        "due_date": "2026-10-11",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Virtual server 4 vCPU / 8 GB, monthly",
+            "quantity": "20",
+            "unit_price": "0.50",
+            "amount": "10.00"
+          },
+          {
+            "description": "Support plan, business",
+            "quantity": "2",
+            "unit_price": "3.87",
+            "amount": "7.74"
+          },
+          {
+            "description": "SSL certificate, annual",
+            "quantity": "1",
+            "unit_price": "12.27",
+            "amount": "12.27"
+          },
+          {
+            "description": "Consulting, per hour",
+            "quantity": "3",
+            "unit_price": "4.34",
+            "amount": "13.02"
+          },
+          {
+            "description": "DDoS protection, monthly",
+            "quantity": "5",
+            "unit_price": "2.32",
+            "amount": "11.60"
+          },
+          {
+            "description": "Snapshot storage 100 GB",
+            "quantity": "12",
+            "unit_price": "0.52",
+            "amount": "6.24"
+          },
+          {
+            "description": "Block storage 500 GB, monthly",
+            "quantity": "1",
+            "unit_price": "12.34",
+            "amount": "12.34"
+          },
+          {
+            "description": "Load balancer, monthly",
+            "quantity": "2",
+            "unit_price": "4.55",
+            "amount": "9.10"
+          }
+        ],
+        "subtotal": "82.31",
+        "tax": "0.00",
+        "total": "82.31"
+      },
+      "pdf_sha256": "f7937a8cfafa73447dd78b0c727802d8c2ae18e2180cd6066b89efcb25715fa1"
+    },
+    {
+      "doc_id": "inv-012",
+      "file": "inv-012.pdf",
+      "message_id": "<inv-012@eval.synthetic.invalid>",
+      "sender": "billing@pennwick-stationers.example",
+      "layout": "table",
+      "number_style": "us",
+      "date_style": "long",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Pennwick Stationers Ltd",
+        "vendor_tax_id": "GB987654321",
+        "invoice_number": "PS-7136",
+        "invoice_date": "2026-08-15",
+        "due_date": "2026-10-14",
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Envelopes DL white (500)",
+            "quantity": "1",
+            "unit_price": "45.00",
+            "amount": "45.00"
+          },
+          {
+            "description": "Highlighters, assorted (4)",
+            "quantity": "4",
+            "unit_price": "15.18",
+            "amount": "60.72"
+          },
+          {
+            "description": "Fountain pen ink, black (6)",
+            "quantity": "10",
+            "unit_price": "9.08",
+            "amount": "90.80"
+          },
+          {
+            "description": "Paper clips, large (1000)",
+            "quantity": "4",
+            "unit_price": "12.61",
+            "amount": "50.44"
+          },
+          {
+            "description": "Desk diary 2027",
+            "quantity": "3",
+            "unit_price": "13.33",
+            "amount": "39.99"
+          },
+          {
+            "description": "Letter tray, walnut",
+            "quantity": "6",
+            "unit_price": "4.93",
+            "amount": "29.58"
+          },
+          {
+            "description": "Leather document wallet",
+            "quantity": "2",
+            "unit_price": "37.82",
+            "amount": "75.64"
+          },
+          {
+            "description": "Hardback notebook A4",
+            "quantity": "20",
+            "unit_price": "1.38",
+            "amount": "27.60"
+          },
+          {
+            "description": "Pencils HB (box of 12)",
+            "quantity": "3",
+            "unit_price": "14.34",
+            "amount": "43.02"
+          },
+          {
+            "description": "Guest book, linen",
+            "quantity": "5",
+            "unit_price": "7.26",
+            "amount": "36.30"
+          },
+          {
+            "description": "Correspondence cards (50)",
+            "quantity": "5",
+            "unit_price": "10.18",
+            "amount": "50.90"
+          },
+          {
+            "description": "Wax seal kit",
+            "quantity": "6",
+            "unit_price": "7.69",
+            "amount": "46.14"
+          }
+        ],
+        "subtotal": "596.13",
+        "tax": "0.00",
+        "total": "596.13"
+      },
+      "pdf_sha256": "c4bf005336214e625cfd83fa3bdf4c5e3dbd24b9025c649ee7e7e5e23ca63f83"
+    },
+    {
+      "doc_id": "inv-013",
+      "file": "inv-013.pdf",
+      "message_id": "<inv-013@eval.synthetic.invalid>",
+      "sender": "billing@corvanne-bureautique.example",
+      "layout": "european",
+      "number_style": "eu",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "20",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Corvanne Bureautique SARL",
+        "vendor_tax_id": "FR40123456789",
+        "invoice_number": "F2653353",
+        "invoice_date": "2026-08-29",
+        "due_date": "2026-10-28",
+        "currency": "EUR",
+        "line_items": [
+          {
+            "description": "Tableau blanc 90 x 60 cm",
+            "quantity": "20",
+            "unit_price": "2.35",
+            "amount": "47.00"
+          },
+          {
+            "description": "Cartouche toner noir",
+            "quantity": "2",
+            "unit_price": "11.58",
+            "amount": "23.16"
+          },
+          {
+            "description": "Stylos bille bleus (lot de 50)",
+            "quantity": "3",
+            "unit_price": "13.85",
+            "amount": "41.55"
+          }
+        ],
+        "subtotal": "111.71",
+        "tax": "22.34",
+        "total": "134.05"
+      },
+      "pdf_sha256": "bc5986813e2eb902b0bbe0c5b6b4aff747a6124f3c99bdcfdd8b990cf0cb7922"
+    },
+    {
+      "doc_id": "inv-014",
+      "file": "inv-014.pdf",
+      "message_id": "<inv-014@eval.synthetic.invalid>",
+      "sender": "billing@blueharbor-logistics.example",
+      "layout": "totals_top",
+      "number_style": "us",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "20",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Blue Harbor Logistics Ltd",
+        "vendor_tax_id": "GB123456789",
+        "invoice_number": "BHL/26/58234",
+        "invoice_date": "2026-09-28",
+        "due_date": null,
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Forklift hire, per hour",
+            "quantity": "3",
+            "unit_price": "3.43",
+            "amount": "10.29"
+          },
+          {
+            "description": "Express courier, next day",
+            "quantity": "6",
+            "unit_price": "3.02",
+            "amount": "18.12"
+          },
+          {
+            "description": "Container handling fee",
+            "quantity": "4",
+            "unit_price": "5.29",
+            "amount": "21.16"
+          },
+          {
+            "description": "Last-mile delivery, zone 2",
+            "quantity": "6",
+            "unit_price": "3.04",
+            "amount": "18.24"
+          },
+          {
+            "description": "Warehouse picking, per order",
+            "quantity": "1",
+            "unit_price": "7.03",
+            "amount": "7.03"
+          },
+          {
+            "description": "Fuel surcharge",
+            "quantity": "12",
+            "unit_price": "2.01",
+            "amount": "24.12"
+          },
+          {
+            "description": "Shrink wrapping, per pallet",
+            "quantity": "3",
+            "unit_price": "4.90",
+            "amount": "14.70"
+          },
+          {
+            "description": "Pallet storage, per week",
+            "quantity": "20",
+            "unit_price": "0.50",
+            "amount": "10.00"
+          }
+        ],
+        "subtotal": "123.66",
+        "tax": "24.73",
+        "total": "148.39"
+      },
+      "pdf_sha256": "0f18bd294998e40893ad921356258af2ad61b9a328726e3b3af3c5394772b777"
+    },
+    {
+      "doc_id": "inv-015",
+      "file": "inv-015.pdf",
+      "message_id": "<inv-015@eval.synthetic.invalid>",
+      "sender": "billing@acme-paper.example",
+      "layout": "table",
+      "number_style": "us",
+      "date_style": "us_long",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "8.25",
+      "traps": [
+        "line_sum_mismatch"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "line_sum_mismatch"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Acme Paper Goods Inc",
+        "vendor_tax_id": "US-12-3456789",
+        "invoice_number": "INV034304",
+        "invoice_date": "2026-08-28",
+        "due_date": "2026-09-27",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Notebook A5 dotted",
+            "quantity": "2",
+            "unit_price": "20.39",
+            "amount": "40.78"
+          },
+          {
+            "description": "Kraft paper roll 50 m",
+            "quantity": "1",
+            "unit_price": "32.50",
+            "amount": "32.50"
+          },
+          {
+            "description": "Gift wrap roll 10 m",
+            "quantity": "3",
+            "unit_price": "3.48",
+            "amount": "10.44"
+          },
+          {
+            "description": "Tissue paper, white (ream)",
+            "quantity": "1",
+            "unit_price": "40.44",
+            "amount": "40.44"
+          },
+          {
+            "description": "Business cards, matte (500)",
+            "quantity": "3",
+            "unit_price": "12.11",
+            "amount": "36.33"
+          },
+          {
+            "description": "Paper bags, medium (100)",
+            "quantity": "1",
+            "unit_price": "26.70",
+            "amount": "26.70"
+          },
+          {
+            "description": "Shipping labels A6 (roll)",
+            "quantity": "12",
+            "unit_price": "2.08",
+            "amount": "24.96"
+          },
+          {
+            "description": "Envelopes C5 (box of 500)",
+            "quantity": "4",
+            "unit_price": "5.17",
+            "amount": "20.68"
+          }
+        ],
+        "subtotal": "202.83",
+        "tax": "16.73",
+        "total": "219.56"
+      },
+      "pdf_sha256": "50eade2646878930465f89cc918f0382ed8a9f8393ce7f15b93d26ce245a8c5d"
+    },
+    {
+      "doc_id": "inv-016",
+      "file": "inv-016.pdf",
+      "message_id": "<inv-016@eval.synthetic.invalid>",
+      "sender": "billing@quellbrunn-werkzeug.example",
+      "layout": "european",
+      "number_style": "eu",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [
+        "total_mismatch"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "total_mismatch"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Quellbrunn Werkzeug GmbH",
+        "vendor_tax_id": "DE312456789",
+        "invoice_number": "RE-2026-13049",
+        "invoice_date": "2026-08-28",
+        "due_date": "2026-09-11",
+        "currency": "EUR",
+        "line_items": [
+          {
+            "description": "Zahnriemen HTD 8M",
+            "quantity": "3",
+            "unit_price": "50.05",
+            "amount": "150.15"
+          },
+          {
+            "description": "Wellendichtring 35x52x7",
+            "quantity": "10",
+            "unit_price": "46.98",
+            "amount": "469.80"
+          }
+        ],
+        "subtotal": "619.95",
+        "tax": "0.00",
+        "total": "594.95"
+      },
+      "pdf_sha256": "35fa6f7011260720b69e53833c51c47c740723b5c424a676778e380c6629bec0"
+    },
+    {
+      "doc_id": "inv-017",
+      "file": "inv-017.pdf",
+      "message_id": "<inv-017@eval.synthetic.invalid>",
+      "sender": "billing@mekong-bluefin.example",
+      "layout": "totals_top",
+      "number_style": "vn",
+      "date_style": "dmy_slash",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "8",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Mekong Bluefin Packaging JSC",
+        "vendor_tax_id": "0312345678",
+        "invoice_number": "00029086",
+        "invoice_date": "2026-08-18",
+        "due_date": "2026-09-01",
+        "currency": "VND",
+        "line_items": [
+          {
+            "description": "Pallet wrap service",
+            "quantity": "2",
+            "unit_price": "573500",
+            "amount": "1147000"
+          },
+          {
+            "description": "Foam corner protectors (100)",
+            "quantity": "1",
+            "unit_price": "2178500",
+            "amount": "2178500"
+          },
+          {
+            "description": "Paper void fill (bale)",
+            "quantity": "5",
+            "unit_price": "691300",
+            "amount": "3456500"
+          }
+        ],
+        "subtotal": "6782000",
+        "tax": "542560",
+        "total": "7324560"
+      },
+      "pdf_sha256": "5002111af49e509c631f8f466bdcb10c46fb353f27ff5f060e35183fc17e29e9"
+    },
+    {
+      "doc_id": "inv-018",
+      "file": "inv-018.pdf",
+      "message_id": "<inv-018@eval.synthetic.invalid>",
+      "sender": "billing@northwind-office.example",
+      "layout": "two_column",
+      "number_style": "us",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Northwind Office Supplies",
+        "vendor_tax_id": "TH0105551234567",
+        "invoice_number": "NW-2026-91630",
+        "invoice_date": "2026-11-16",
+        "due_date": null,
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Desk organiser, mesh",
+            "quantity": "12",
+            "unit_price": "4.06",
+            "amount": "48.72"
+          },
+          {
+            "description": "Whiteboard markers (set of 8)",
+            "quantity": "5",
+            "unit_price": "24.47",
+            "amount": "122.35"
+          },
+          {
+            "description": "Laser toner cartridge, black",
+            "quantity": "12",
+            "unit_price": "11.58",
+            "amount": "138.96"
+          },
+          {
+            "description": "Archive boxes (pack of 10)",
+            "quantity": "4",
+            "unit_price": "19.96",
+            "amount": "79.84"
+          },
+          {
+            "description": "Ring binders A4 (pack of 10)",
+            "quantity": "1",
+            "unit_price": "124.18",
+            "amount": "124.18"
+          }
+        ],
+        "subtotal": "514.05",
+        "tax": "0.00",
+        "total": "514.05"
+      },
+      "pdf_sha256": "0c875f41340a29db3b6c9faf0e64fa21fa1691e0c573e1b4b4b5a213392ec5ab"
+    },
+    {
+      "doc_id": "inv-019",
+      "file": "inv-019.pdf",
+      "message_id": "<inv-019@eval.synthetic.invalid>",
+      "sender": "billing@zephyr-quill.example",
+      "layout": "letter",
+      "number_style": "us",
+      "date_style": "long",
+      "variant": "plain",
+      "vendor_known": false,
+      "tax_rate_percent": "5",
+      "traps": [
+        "unknown_vendor"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "unknown_vendor"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Zephyr Quill Trading Ltd",
+        "vendor_tax_id": null,
+        "invoice_number": "ZQ48627",
+        "invoice_date": "2026-09-05",
+        "due_date": "2026-10-05",
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Quill pen set",
+            "quantity": "6",
+            "unit_price": "10.36",
+            "amount": "62.16"
+          },
+          {
+            "description": "Calligraphy workshop seat",
+            "quantity": "10",
+            "unit_price": "7.17",
+            "amount": "71.70"
+          },
+          {
+            "description": "Nib assortment",
+            "quantity": "3",
+            "unit_price": "26.44",
+            "amount": "79.32"
+          },
+          {
+            "description": "Blotting paper (25)",
+            "quantity": "10",
+            "unit_price": "8.93",
+            "amount": "89.30"
+          },
+          {
+            "description": "Ink pot, indigo",
+            "quantity": "2",
+            "unit_price": "17.55",
+            "amount": "35.10"
+          },
+          {
+            "description": "Parchment paper (50)",
+            "quantity": "1",
+            "unit_price": "83.39",
+            "amount": "83.39"
+          }
+        ],
+        "subtotal": "420.97",
+        "tax": "21.05",
+        "total": "442.02"
+      },
+      "pdf_sha256": "9c47df6ed132d653311796cc9878999fa703b1b9a5f9747f68d1e365a3470f29"
+    },
+    {
+      "doc_id": "inv-020",
+      "file": "inv-020.pdf",
+      "message_id": "<inv-020@eval.synthetic.invalid>",
+      "sender": "billing@siamcloud-hosting.example",
+      "layout": "letter",
+      "number_style": "us",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "8.25",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Siam Cloud Hosting Co., Ltd.",
+        "vendor_tax_id": "TH0105569876543",
+        "invoice_number": "SCH-22004",
+        "invoice_date": "2026-10-15",
+        "due_date": "2026-10-29",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Consulting, per hour",
+            "quantity": "1.5",
+            "unit_price": "23.58",
+            "amount": "35.37"
+          },
+          {
+            "description": "Load balancer, monthly",
+            "quantity": "1",
+            "unit_price": "32.69",
+            "amount": "32.69"
+          },
+          {
+            "description": "Bandwidth overage per TB",
+            "quantity": "1",
+            "unit_price": "40.30",
+            "amount": "40.30"
+          },
+          {
+            "description": "Virtual server 4 vCPU / 8 GB, monthly",
+            "quantity": "2",
+            "unit_price": "48.36",
+            "amount": "96.72"
+          }
+        ],
+        "subtotal": "205.08",
+        "tax": "16.92",
+        "total": "222.00"
+      },
+      "pdf_sha256": "e20f40d47caff0c3e6a6757ef3cb72eb7b958fca8b6030296b6eaf83868ae982"
+    },
+    {
+      "doc_id": "inv-021",
+      "file": "inv-021.pdf",
+      "message_id": "<inv-021@eval.synthetic.invalid>",
+      "sender": "billing@pennwick-stationers.example",
+      "layout": "letter",
+      "number_style": "us",
+      "date_style": "dmy_slash",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "5",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Pennwick Stationers Ltd",
+        "vendor_tax_id": "GB987654321",
+        "invoice_number": "PS-25623",
+        "invoice_date": "2026-10-17",
+        "due_date": "2026-12-01",
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Desk diary 2027",
+            "quantity": "6",
+            "unit_price": "5.99",
+            "amount": "35.94"
+          },
+          {
+            "description": "Hardback notebook A4",
+            "quantity": "12",
+            "unit_price": "5.94",
+            "amount": "71.28"
+          },
+          {
+            "description": "Envelopes DL white (500)",
+            "quantity": "12",
+            "unit_price": "5.80",
+            "amount": "69.60"
+          },
+          {
+            "description": "Correspondence cards (50)",
+            "quantity": "6",
+            "unit_price": "8.31",
+            "amount": "49.86"
+          }
+        ],
+        "subtotal": "226.68",
+        "tax": "11.33",
+        "total": "238.01"
+      },
+      "pdf_sha256": "2dbfc955f6713fcbcf7a055260662409716974f3e4c32a248f34f1d609078a46"
+    },
+    {
+      "doc_id": "inv-022",
+      "file": "inv-022.pdf",
+      "message_id": "<inv-022@eval.synthetic.invalid>",
+      "sender": "billing@corvanne-bureautique.example",
+      "layout": "european",
+      "number_style": "eu",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "7",
+      "traps": [
+        "over_threshold"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "amount_over_threshold"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Corvanne Bureautique SARL",
+        "vendor_tax_id": "FR40123456789",
+        "invoice_number": "F2697503",
+        "invoice_date": "2026-11-15",
+        "due_date": "2027-01-14",
+        "currency": "EUR",
+        "line_items": [
+          {
+            "description": "Corbeille à courrier",
+            "quantity": "5",
+            "unit_price": "486.17",
+            "amount": "2430.85"
+          }
+        ],
+        "subtotal": "2430.85",
+        "tax": "170.16",
+        "total": "2601.01"
+      },
+      "pdf_sha256": "af83c8e01f397594604bda8820f475615bb615d9efe1c65a39f704b2f30ae19b"
+    },
+    {
+      "doc_id": "inv-023",
+      "file": "inv-023.pdf",
+      "message_id": "<inv-023@eval.synthetic.invalid>",
+      "sender": "billing@blueharbor-logistics.example",
+      "layout": "letter",
+      "number_style": "us",
+      "date_style": "dmy_slash",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "5",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Blue Harbor Logistics Ltd",
+        "vendor_tax_id": "GB123456789",
+        "invoice_number": "BHL/26/94765",
+        "invoice_date": "2026-10-10",
+        "due_date": "2026-11-24",
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Warehouse picking, per order",
+            "quantity": "1",
+            "unit_price": "58.30",
+            "amount": "58.30"
+          },
+          {
+            "description": "Cross-docking service",
+            "quantity": "2",
+            "unit_price": "20.01",
+            "amount": "40.02"
+          },
+          {
+            "description": "Fuel surcharge",
+            "quantity": "10",
+            "unit_price": "2.42",
+            "amount": "24.20"
+          },
+          {
+            "description": "Last-mile delivery, zone 2",
+            "quantity": "6",
+            "unit_price": "7.29",
+            "amount": "43.74"
+          },
+          {
+            "description": "Pallet storage, per week",
+            "quantity": "10",
+            "unit_price": "2.29",
+            "amount": "22.90"
+          },
+          {
+            "description": "Express courier, next day",
+            "quantity": "4",
+            "unit_price": "13.63",
+            "amount": "54.52"
+          },
+          {
+            "description": "Shrink wrapping, per pallet",
+            "quantity": "3",
+            "unit_price": "7.78",
+            "amount": "23.34"
+          },
+          {
+            "description": "Insurance cover, per shipment",
+            "quantity": "1",
+            "unit_price": "27.47",
+            "amount": "27.47"
+          },
+          {
+            "description": "Container handling fee",
+            "quantity": "12",
+            "unit_price": "2.22",
+            "amount": "26.64"
+          },
+          {
+            "description": "Returns processing, per parcel",
+            "quantity": "1",
+            "unit_price": "59.43",
+            "amount": "59.43"
+          },
+          {
+            "description": "Customs documentation",
+            "quantity": "1",
+            "unit_price": "39.44",
+            "amount": "39.44"
+          }
+        ],
+        "subtotal": "420.00",
+        "tax": "21.00",
+        "total": "441.00"
+      },
+      "pdf_sha256": "b8795b9e471aa17d6b44dff478dd1e4392aec939dd9566cb9a943c0f00bce5f5"
+    },
+    {
+      "doc_id": "inv-024",
+      "file": "inv-024.pdf",
+      "message_id": "<inv-024@eval.synthetic.invalid>",
+      "sender": "billing@acme-paper.example",
+      "layout": "two_column",
+      "number_style": "us",
+      "date_style": "us_long",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "5",
+      "traps": [
+        "line_sum_mismatch"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "line_sum_mismatch"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Acme Paper Goods Inc",
+        "vendor_tax_id": "US-12-3456789",
+        "invoice_number": "INV001395",
+        "invoice_date": "2026-10-01",
+        "due_date": "2026-11-30",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Envelopes C5 (box of 500)",
+            "quantity": "1",
+            "unit_price": "101.89",
+            "amount": "101.89"
+          },
+          {
+            "description": "Printed letterhead (1000)",
+            "quantity": "5",
+            "unit_price": "21.34",
+            "amount": "106.70"
+          }
+        ],
+        "subtotal": "196.59",
+        "tax": "9.83",
+        "total": "206.42"
+      },
+      "pdf_sha256": "3e1d60f03ea215a4649877084e2ee94fd57843240c6107f3c70cb82f83da9346"
+    },
+    {
+      "doc_id": "inv-025",
+      "file": "inv-025.pdf",
+      "message_id": "<inv-025@eval.synthetic.invalid>",
+      "sender": "billing@quellbrunn-werkzeug.example",
+      "layout": "european",
+      "number_style": "eu",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Quellbrunn Werkzeug GmbH",
+        "vendor_tax_id": "DE312456789",
+        "invoice_number": "RE-2026-25472",
+        "invoice_date": "2026-10-28",
+        "due_date": "2026-11-27",
+        "currency": "EUR",
+        "line_items": [
+          {
+            "description": "Keilriemen SPA 1250",
+            "quantity": "1",
+            "unit_price": "78.31",
+            "amount": "78.31"
+          },
+          {
+            "description": "Sensor induktiv M12",
+            "quantity": "4",
+            "unit_price": "26.14",
+            "amount": "104.56"
+          },
+          {
+            "description": "Montage, per hour",
+            "quantity": "2.5",
+            "unit_price": "27.01",
+            "amount": "67.53"
+          },
+          {
+            "description": "Sechskantschrauben M8x40 (100 St.)",
+            "quantity": "2",
+            "unit_price": "54.41",
+            "amount": "108.82"
+          },
+          {
+            "description": "Druckluftkupplung NW 7,2",
+            "quantity": "1",
+            "unit_price": "144.01",
+            "amount": "144.01"
+          },
+          {
+            "description": "Hydraulikschlauch DN10, 1 m",
+            "quantity": "1",
+            "unit_price": "174.79",
+            "amount": "174.79"
+          }
+        ],
+        "subtotal": "678.02",
+        "tax": "0.00",
+        "total": "678.02"
+      },
+      "pdf_sha256": "8575f23746cd25aaf0b2029b8a3c3f33733358df84893a81b511ebfeca880cc6"
+    },
+    {
+      "doc_id": "inv-026",
+      "file": "inv-026.pdf",
+      "message_id": "<inv-026@eval.synthetic.invalid>",
+      "sender": "billing@mekong-bluefin.example",
+      "layout": "letter",
+      "number_style": "vn",
+      "date_style": "short",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "8",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Mekong Bluefin Packaging JSC",
+        "vendor_tax_id": "0312345678",
+        "invoice_number": "00057853",
+        "invoice_date": "2026-08-06",
+        "due_date": "2026-09-20",
+        "currency": "VND",
+        "line_items": [
+          {
+            "description": "Kraft mailer bag A4",
+            "quantity": "3",
+            "unit_price": "102300",
+            "amount": "306900"
+          },
+          {
+            "description": "Carton box 5-ply 40x30x30 cm",
+            "quantity": "10",
+            "unit_price": "57900",
+            "amount": "579000"
+          },
+          {
+            "description": "Printed product sleeve",
+            "quantity": "6",
+            "unit_price": "104900",
+            "amount": "629400"
+          },
+          {
+            "description": "Tamper-evident seal (500)",
+            "quantity": "12",
+            "unit_price": "35600",
+            "amount": "427200"
+          },
+          {
+            "description": "Foam corner protectors (100)",
+            "quantity": "1",
+            "unit_price": "281800",
+            "amount": "281800"
+          },
+          {
+            "description": "Stretch film 500 mm",
+            "quantity": "2",
+            "unit_price": "189300",
+            "amount": "378600"
+          },
+          {
+            "description": "Pallet wrap service",
+            "quantity": "10",
+            "unit_price": "47200",
+            "amount": "472000"
+          },
+          {
+            "description": "Packing tape 48 mm (6 rolls)",
+            "quantity": "6",
+            "unit_price": "79900",
+            "amount": "479400"
+          },
+          {
+            "description": "Bubble wrap roll 1.2 m x 100 m",
+            "quantity": "2",
+            "unit_price": "290900",
+            "amount": "581800"
+          },
+          {
+            "description": "Paper void fill (bale)",
+            "quantity": "5",
+            "unit_price": "119900",
+            "amount": "599500"
+          },
+          {
+            "description": "Custom logo sticker (1000)",
+            "quantity": "1",
+            "unit_price": "470800",
+            "amount": "470800"
+          }
+        ],
+        "subtotal": "5206400",
+        "tax": "416512",
+        "total": "5622912"
+      },
+      "pdf_sha256": "5e0c120ca2273deb706b97cdeef044dbca0082b0304cd4150220c72dc41e5892"
+    },
+    {
+      "doc_id": "inv-027",
+      "file": "inv-027.pdf",
+      "message_id": "<inv-027@eval.synthetic.invalid>",
+      "sender": "billing@northwind-office.example",
+      "layout": "table",
+      "number_style": "us",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "8.25",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Northwind Office Supplies",
+        "vendor_tax_id": "TH0105551234567",
+        "invoice_number": "NW-2026-44786",
+        "invoice_date": "2026-09-14",
+        "due_date": "2026-10-29",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Desk organiser, mesh",
+            "quantity": "10",
+            "unit_price": "7.61",
+            "amount": "76.10"
+          },
+          {
+            "description": "Label printer tape 12 mm",
+            "quantity": "20",
+            "unit_price": "5.28",
+            "amount": "105.60"
+          },
+          {
+            "description": "A4 copy paper, 80 gsm (box of 5 reams)",
+            "quantity": "1",
+            "unit_price": "44.04",
+            "amount": "44.04"
+          },
+          {
+            "description": "Sticky notes 76x76 (12 pads)",
+            "quantity": "5",
+            "unit_price": "10.48",
+            "amount": "52.40"
+          },
+          {
+            "description": "Archive boxes (pack of 10)",
+            "quantity": "6",
+            "unit_price": "12.05",
+            "amount": "72.30"
+          },
+          {
+            "description": "Whiteboard markers (set of 8)",
+            "quantity": "3",
+            "unit_price": "24.81",
+            "amount": "74.43"
+          },
+          {
+            "description": "Laser toner cartridge, black",
+            "quantity": "4",
+            "unit_price": "28.35",
+            "amount": "113.40"
+          },
+          {
+            "description": "Ergonomic footrest",
+            "quantity": "12",
+            "unit_price": "7.87",
+            "amount": "94.44"
+          }
+        ],
+        "subtotal": "632.71",
+        "tax": "52.20",
+        "total": "684.91"
+      },
+      "pdf_sha256": "b6961a72f7af5db3301e2c76414a5fb6c035b8090f353cb1fa581b6d55959a13"
+    },
+    {
+      "doc_id": "inv-028",
+      "file": "inv-028.pdf",
+      "message_id": "<inv-028@eval.synthetic.invalid>",
+      "sender": "billing@siamcloud-hosting.example",
+      "layout": "totals_top",
+      "number_style": "us",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Siam Cloud Hosting Co., Ltd.",
+        "vendor_tax_id": "TH0105569876543",
+        "invoice_number": "SCH-51611",
+        "invoice_date": "2026-08-24",
+        "due_date": "2026-10-08",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "DDoS protection, monthly",
+            "quantity": "6",
+            "unit_price": "20.79",
+            "amount": "124.74"
+          },
+          {
+            "description": "Virtual server 4 vCPU / 8 GB, monthly",
+            "quantity": "20",
+            "unit_price": "6.11",
+            "amount": "122.20"
+          },
+          {
+            "description": "Bandwidth overage per TB",
+            "quantity": "20",
+            "unit_price": "4.99",
+            "amount": "99.80"
+          },
+          {
+            "description": "Managed database, small",
+            "quantity": "20",
+            "unit_price": "5.02",
+            "amount": "100.40"
+          }
+        ],
+        "subtotal": "447.14",
+        "tax": "0.00",
+        "total": "447.14"
+      },
+      "pdf_sha256": "c462090f65ff94e39c68e986066a952fcfd1bfd0aec866f9821e8effcb6afcd8"
+    },
+    {
+      "doc_id": "inv-029",
+      "file": "inv-029.pdf",
+      "message_id": "<inv-029@eval.synthetic.invalid>",
+      "sender": "billing@pennwick-stationers.example",
+      "layout": "two_column",
+      "number_style": "us",
+      "date_style": "long",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "20",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Pennwick Stationers Ltd",
+        "vendor_tax_id": "GB987654321",
+        "invoice_number": "PS-37269",
+        "invoice_date": "2026-11-20",
+        "due_date": "2027-01-19",
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Hardback notebook A4",
+            "quantity": "1",
+            "unit_price": "46.15",
+            "amount": "46.15"
+          },
+          {
+            "description": "Guest book, linen",
+            "quantity": "1",
+            "unit_price": "78.41",
+            "amount": "78.41"
+          },
+          {
+            "description": "Paper clips, large (1000)",
+            "quantity": "4",
+            "unit_price": "27.18",
+            "amount": "108.72"
+          },
+          {
+            "description": "Fountain pen ink, black (6)",
+            "quantity": "3",
+            "unit_price": "41.95",
+            "amount": "125.85"
+          }
+        ],
+        "subtotal": "359.13",
+        "tax": "71.83",
+        "total": "430.96"
+      },
+      "pdf_sha256": "362cc334f2c509ec6b49470faf3c4849b0940f71152bd7317f952c320f2e32bd"
+    },
+    {
+      "doc_id": "inv-030",
+      "file": "inv-030.pdf",
+      "message_id": "<inv-030@eval.synthetic.invalid>",
+      "sender": "billing@orbital-kettle.example",
+      "layout": "table",
+      "number_style": "us",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": false,
+      "tax_rate_percent": "5",
+      "traps": [
+        "unknown_vendor"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "unknown_vendor"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Orbital Kettle Supplies LLC",
+        "vendor_tax_id": "US-98-7654321",
+        "invoice_number": "OK-66508",
+        "invoice_date": "2026-09-24",
+        "due_date": "2026-11-23",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Breakroom kettle 1.7 L",
+            "quantity": "4",
+            "unit_price": "8.62",
+            "amount": "34.48"
+          },
+          {
+            "description": "Water filter cartridges (3)",
+            "quantity": "2",
+            "unit_price": "19.38",
+            "amount": "38.76"
+          },
+          {
+            "description": "Tea selection box",
+            "quantity": "5",
+            "unit_price": "19.74",
+            "amount": "98.70"
+          },
+          {
+            "description": "Kettle descaling service",
+            "quantity": "1",
+            "unit_price": "38.13",
+            "amount": "38.13"
+          },
+          {
+            "description": "Mugs, white (12)",
+            "quantity": "1",
+            "unit_price": "108.50",
+            "amount": "108.50"
+          },
+          {
+            "description": "Coffee beans 1 kg",
+            "quantity": "6",
+            "unit_price": "12.14",
+            "amount": "72.84"
+          }
+        ],
+        "subtotal": "391.41",
+        "tax": "19.57",
+        "total": "410.98"
+      },
+      "pdf_sha256": "500ba5e5efac07f97f1a93a2b2715a69852f88729f40bb2f6e2eb7a5d267e9e3"
+    },
+    {
+      "doc_id": "inv-031",
+      "file": "inv-031.pdf",
+      "message_id": "<inv-031@eval.synthetic.invalid>",
+      "sender": "billing@siamcloud-hosting.example",
+      "layout": "table",
+      "number_style": "us",
+      "date_style": "short",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [
+        "duplicate"
+      ],
+      "duplicate_of": "inv-002",
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "possible_duplicate"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Siam Cloud Hosting Co., Ltd.",
+        "vendor_tax_id": "TH0105569876543",
+        "invoice_number": "SCH-72564",
+        "invoice_date": "2026-10-24",
+        "due_date": "2026-11-23",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Virtual server 4 vCPU / 8 GB, monthly",
+            "quantity": "4",
+            "unit_price": "6.49",
+            "amount": "25.96"
+          },
+          {
+            "description": "Load balancer, monthly",
+            "quantity": "4",
+            "unit_price": "4.17",
+            "amount": "16.68"
+          },
+          {
+            "description": "Consulting, per hour",
+            "quantity": "1.5",
+            "unit_price": "13.44",
+            "amount": "20.16"
+          },
+          {
+            "description": "SSL certificate, annual",
+            "quantity": "5",
+            "unit_price": "4.98",
+            "amount": "24.90"
+          },
+          {
+            "description": "Support plan, business",
+            "quantity": "5",
+            "unit_price": "2.72",
+            "amount": "13.60"
+          },
+          {
+            "description": "Block storage 500 GB, monthly",
+            "quantity": "5",
+            "unit_price": "4.54",
+            "amount": "22.70"
+          }
+        ],
+        "subtotal": "124.00",
+        "tax": "0.00",
+        "total": "124.00"
+      },
+      "pdf_sha256": "2957f56b695565f55090aa76a1471437e6ef1cf05da0951398a62f7ec9094264"
+    },
+    {
+      "doc_id": "inv-032",
+      "file": "inv-032.pdf",
+      "message_id": "<inv-032@eval.synthetic.invalid>",
+      "sender": "billing@corvanne-bureautique.example",
+      "layout": "european",
+      "number_style": "eu",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "7",
+      "traps": [
+        "over_threshold"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "amount_over_threshold"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Corvanne Bureautique SARL",
+        "vendor_tax_id": "FR40123456789",
+        "invoice_number": "F2625257",
+        "invoice_date": "2026-11-13",
+        "due_date": "2026-12-13",
+        "currency": "EUR",
+        "line_items": [
+          {
+            "description": "Bloc-notes A5 quadrillé",
+            "quantity": "1",
+            "unit_price": "468.11",
+            "amount": "468.11"
+          },
+          {
+            "description": "Tableau blanc 90 x 60 cm",
+            "quantity": "12",
+            "unit_price": "28.68",
+            "amount": "344.16"
+          },
+          {
+            "description": "Lampe de bureau LED",
+            "quantity": "4",
+            "unit_price": "59.98",
+            "amount": "239.92"
+          },
+          {
+            "description": "Housse de protection écran",
+            "quantity": "5",
+            "unit_price": "26.33",
+            "amount": "131.65"
+          },
+          {
+            "description": "Cartouche toner noir",
+            "quantity": "1",
+            "unit_price": "252.76",
+            "amount": "252.76"
+          },
+          {
+            "description": "Chemises cartonnées (lot de 100)",
+            "quantity": "2",
+            "unit_price": "60.98",
+            "amount": "121.96"
+          },
+          {
+            "description": "Classeur à levier dos 80 mm",
+            "quantity": "5",
+            "unit_price": "83.40",
+            "amount": "417.00"
+          },
+          {
+            "description": "Étiquettes adresse (boîte)",
+            "quantity": "2",
+            "unit_price": "211.49",
+            "amount": "422.98"
+          },
+          {
+            "description": "Stylos bille bleus (lot de 50)",
+            "quantity": "1",
+            "unit_price": "301.03",
+            "amount": "301.03"
+          },
+          {
+            "description": "Agrafeuse de bureau",
+            "quantity": "1",
+            "unit_price": "156.51",
+            "amount": "156.51"
+          }
+        ],
+        "subtotal": "2856.08",
+        "tax": "199.93",
+        "total": "3056.01"
+      },
+      "pdf_sha256": "562b5a2a517c38fc1cae34fdcde6b8b0e4a399089df3e4e569f7e24115a5aee5"
+    },
+    {
+      "doc_id": "inv-033",
+      "file": "inv-033.pdf",
+      "message_id": "<inv-033@eval.synthetic.invalid>",
+      "sender": "billing@blueharbor-logistics.example",
+      "layout": "totals_top",
+      "number_style": "us",
+      "date_style": "long",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "20",
+      "traps": [
+        "due_before_invoice"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "due_before_invoice"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Blue Harbor Logistics Ltd",
+        "vendor_tax_id": "GB123456789",
+        "invoice_number": "BHL/26/18312",
+        "invoice_date": "2026-09-08",
+        "due_date": "2026-08-25",
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Cross-docking service",
+            "quantity": "12",
+            "unit_price": "7.03",
+            "amount": "84.36"
+          },
+          {
+            "description": "Express courier, next day",
+            "quantity": "1",
+            "unit_price": "57.30",
+            "amount": "57.30"
+          },
+          {
+            "description": "Returns processing, per parcel",
+            "quantity": "20",
+            "unit_price": "2.42",
+            "amount": "48.40"
+          }
+        ],
+        "subtotal": "190.06",
+        "tax": "38.01",
+        "total": "228.07"
+      },
+      "pdf_sha256": "9e23f6ee98f473a46f222264cf4f08173114399ade06b3b4603e233e883b7843"
+    },
+    {
+      "doc_id": "inv-034",
+      "file": "inv-034.pdf",
+      "message_id": "<inv-034@eval.synthetic.invalid>",
+      "sender": "billing@acme-paper.example",
+      "layout": "totals_top",
+      "number_style": "us",
+      "date_style": "short",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [
+        "over_threshold"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "amount_over_threshold"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Acme Paper Goods Inc",
+        "vendor_tax_id": "US-12-3456789",
+        "invoice_number": "INV027373",
+        "invoice_date": "2026-10-22",
+        "due_date": null,
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Shipping labels A6 (roll)",
+            "quantity": "2",
+            "unit_price": "148.25",
+            "amount": "296.50"
+          },
+          {
+            "description": "Printed letterhead (1000)",
+            "quantity": "1",
+            "unit_price": "235.46",
+            "amount": "235.46"
+          },
+          {
+            "description": "Recycled copy paper A3 (ream)",
+            "quantity": "10",
+            "unit_price": "25.12",
+            "amount": "251.20"
+          },
+          {
+            "description": "Presentation folders (50)",
+            "quantity": "10",
+            "unit_price": "25.01",
+            "amount": "250.10"
+          },
+          {
+            "description": "Business cards, matte (500)",
+            "quantity": "3",
+            "unit_price": "103.86",
+            "amount": "311.58"
+          },
+          {
+            "description": "Paper bags, medium (100)",
+            "quantity": "20",
+            "unit_price": "4.38",
+            "amount": "87.60"
+          },
+          {
+            "description": "Tissue paper, white (ream)",
+            "quantity": "4",
+            "unit_price": "35.38",
+            "amount": "141.52"
+          },
+          {
+            "description": "Gift wrap roll 10 m",
+            "quantity": "1",
+            "unit_price": "126.42",
+            "amount": "126.42"
+          },
+          {
+            "description": "Envelopes C5 (box of 500)",
+            "quantity": "20",
+            "unit_price": "13.19",
+            "amount": "263.80"
+          },
+          {
+            "description": "Cardstock 250 gsm (100 sheets)",
+            "quantity": "1",
+            "unit_price": "321.64",
+            "amount": "321.64"
+          }
+        ],
+        "subtotal": "2285.82",
+        "tax": "0.00",
+        "total": "2285.82"
+      },
+      "pdf_sha256": "37da87f7de65ac87aca042049243a64f80caa0d98d9c174d62005790e35d7615"
+    },
+    {
+      "doc_id": "inv-035",
+      "file": "inv-035.pdf",
+      "message_id": "<inv-035@eval.synthetic.invalid>",
+      "sender": "billing@quellbrunn-werkzeug.example",
+      "layout": "european",
+      "number_style": "eu",
+      "date_style": "long",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "20",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Quellbrunn Werkzeug GmbH",
+        "vendor_tax_id": "DE312456789",
+        "invoice_number": "RE-2026-55943",
+        "invoice_date": "2026-09-12",
+        "due_date": "2026-10-12",
+        "currency": "EUR",
+        "line_items": [
+          {
+            "description": "Sechskantschrauben M8x40 (100 St.)",
+            "quantity": "6",
+            "unit_price": "23.45",
+            "amount": "140.70"
+          },
+          {
+            "description": "Kupplungsstück 24 mm",
+            "quantity": "5",
+            "unit_price": "12.29",
+            "amount": "61.45"
+          },
+          {
+            "description": "Kugellager 6204-2RS",
+            "quantity": "1",
+            "unit_price": "85.12",
+            "amount": "85.12"
+          },
+          {
+            "description": "Schmierfett, Kartusche 400 g",
+            "quantity": "1",
+            "unit_price": "56.30",
+            "amount": "56.30"
+          },
+          {
+            "description": "Sensor induktiv M12",
+            "quantity": "10",
+            "unit_price": "8.23",
+            "amount": "82.30"
+          }
+        ],
+        "subtotal": "425.87",
+        "tax": "85.17",
+        "total": "511.04"
+      },
+      "pdf_sha256": "8a772f4c9445510afb5dd0ed9180f1f356e75f1bce7698ffd8a7823e0532d8de"
+    },
+    {
+      "doc_id": "inv-036",
+      "file": "inv-036.pdf",
+      "message_id": "<inv-036@eval.synthetic.invalid>",
+      "sender": "billing@mekong-bluefin.example",
+      "layout": "two_column",
+      "number_style": "vn",
+      "date_style": "iso",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Mekong Bluefin Packaging JSC",
+        "vendor_tax_id": "0312345678",
+        "invoice_number": "00040185",
+        "invoice_date": "2026-10-15",
+        "due_date": "2026-11-29",
+        "currency": "VND",
+        "line_items": [
+          {
+            "description": "Foam corner protectors (100)",
+            "quantity": "12",
+            "unit_price": "79200",
+            "amount": "950400"
+          },
+          {
+            "description": "Packing tape 48 mm (6 rolls)",
+            "quantity": "2",
+            "unit_price": "518000",
+            "amount": "1036000"
+          },
+          {
+            "description": "Printed product sleeve",
+            "quantity": "5",
+            "unit_price": "190100",
+            "amount": "950500"
+          },
+          {
+            "description": "Custom logo sticker (1000)",
+            "quantity": "4",
+            "unit_price": "210400",
+            "amount": "841600"
+          },
+          {
+            "description": "Paper void fill (bale)",
+            "quantity": "1",
+            "unit_price": "696300",
+            "amount": "696300"
+          }
+        ],
+        "subtotal": "4474800",
+        "tax": "0",
+        "total": "4474800"
+      },
+      "pdf_sha256": "588c5425b8bbd58d6124db64bf16787a3018787094b9dd89860d1c7783b98c70"
+    },
+    {
+      "doc_id": "inv-037",
+      "file": "inv-037.pdf",
+      "message_id": "<inv-037@eval.synthetic.invalid>",
+      "sender": "billing@northwind-office.example",
+      "layout": "two_column",
+      "number_style": "us",
+      "date_style": "short",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "8.25",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Northwind Office Supplies",
+        "vendor_tax_id": "TH0105551234567",
+        "invoice_number": "NW-2026-54677",
+        "invoice_date": "2026-09-06",
+        "due_date": null,
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Label printer tape 12 mm",
+            "quantity": "3",
+            "unit_price": "8.55",
+            "amount": "25.65"
+          },
+          {
+            "description": "Stapler, heavy duty",
+            "quantity": "1",
+            "unit_price": "87.26",
+            "amount": "87.26"
+          },
+          {
+            "description": "Archive boxes (pack of 10)",
+            "quantity": "10",
+            "unit_price": "2.64",
+            "amount": "26.40"
+          },
+          {
+            "description": "Desk organiser, mesh",
+            "quantity": "3",
+            "unit_price": "21.04",
+            "amount": "63.12"
+          },
+          {
+            "description": "Ring binders A4 (pack of 10)",
+            "quantity": "20",
+            "unit_price": "1.82",
+            "amount": "36.40"
+          },
+          {
+            "description": "Sticky notes 76x76 (12 pads)",
+            "quantity": "1",
+            "unit_price": "25.86",
+            "amount": "25.86"
+          },
+          {
+            "description": "Laser toner cartridge, black",
+            "quantity": "5",
+            "unit_price": "13.35",
+            "amount": "66.75"
+          },
+          {
+            "description": "Ergonomic footrest",
+            "quantity": "3",
+            "unit_price": "14.53",
+            "amount": "43.59"
+          },
+          {
+            "description": "A4 copy paper, 80 gsm (box of 5 reams)",
+            "quantity": "20",
+            "unit_price": "2.04",
+            "amount": "40.80"
+          },
+          {
+            "description": "Ballpoint pens, blue (pack of 50)",
+            "quantity": "10",
+            "unit_price": "4.91",
+            "amount": "49.10"
+          },
+          {
+            "description": "Whiteboard markers (set of 8)",
+            "quantity": "3",
+            "unit_price": "9.65",
+            "amount": "28.95"
+          },
+          {
+            "description": "Desk lamp LED",
+            "quantity": "12",
+            "unit_price": "3.19",
+            "amount": "38.28"
+          }
+        ],
+        "subtotal": "532.16",
+        "tax": "43.90",
+        "total": "576.06"
+      },
+      "pdf_sha256": "145edd1d2c92e605352c11adda1f5402c90fe34d718800ebdea184cef87efe17"
+    },
+    {
+      "doc_id": "inv-038",
+      "file": "inv-038.pdf",
+      "message_id": "<inv-038@eval.synthetic.invalid>",
+      "sender": "billing@siamcloud-hosting.example",
+      "layout": "two_column",
+      "number_style": "us",
+      "date_style": "short",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "8.25",
+      "traps": [
+        "due_before_invoice"
+      ],
+      "duplicate_of": null,
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "due_before_invoice"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Siam Cloud Hosting Co., Ltd.",
+        "vendor_tax_id": "TH0105569876543",
+        "invoice_number": "SCH-07249",
+        "invoice_date": "2026-09-16",
+        "due_date": "2026-08-28",
+        "currency": "USD",
+        "line_items": [
+          {
+            "description": "Snapshot storage 100 GB",
+            "quantity": "5",
+            "unit_price": "1.79",
+            "amount": "8.95"
+          },
+          {
+            "description": "Object storage 1 TB, monthly",
+            "quantity": "4",
+            "unit_price": "3.22",
+            "amount": "12.88"
+          },
+          {
+            "description": "Bandwidth overage per TB",
+            "quantity": "3",
+            "unit_price": "1.39",
+            "amount": "4.17"
+          },
+          {
+            "description": "Consulting, per hour",
+            "quantity": "1.5",
+            "unit_price": "7.36",
+            "amount": "11.04"
+          },
+          {
+            "description": "DDoS protection, monthly",
+            "quantity": "4",
+            "unit_price": "2.43",
+            "amount": "9.72"
+          },
+          {
+            "description": "Daily backups, monthly",
+            "quantity": "1",
+            "unit_price": "4.68",
+            "amount": "4.68"
+          },
+          {
+            "description": "Load balancer, monthly",
+            "quantity": "6",
+            "unit_price": "1.09",
+            "amount": "6.54"
+          },
+          {
+            "description": "Support plan, business",
+            "quantity": "12",
+            "unit_price": "0.56",
+            "amount": "6.72"
+          },
+          {
+            "description": "SSL certificate, annual",
+            "quantity": "5",
+            "unit_price": "2.04",
+            "amount": "10.20"
+          }
+        ],
+        "subtotal": "74.90",
+        "tax": "6.18",
+        "total": "81.08"
+      },
+      "pdf_sha256": "8c3157c974874bcd62bfc5cb43a3ea36983134063a1167129eaf84337ba76a6e"
+    },
+    {
+      "doc_id": "inv-039",
+      "file": "inv-039.pdf",
+      "message_id": "<inv-039@eval.synthetic.invalid>",
+      "sender": "billing@corvanne-bureautique.example",
+      "layout": "letter",
+      "number_style": "eu",
+      "date_style": "dotted",
+      "variant": "plain",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [
+        "duplicate"
+      ],
+      "duplicate_of": "inv-005",
+      "expected": {
+        "route": "needs_approval",
+        "reasons": [
+          "possible_duplicate"
+        ]
+      },
+      "extraction": {
+        "vendor_name": "Corvanne Bureautique SARL",
+        "vendor_tax_id": "FR40123456789",
+        "invoice_number": "F2695651",
+        "invoice_date": "2026-10-18",
+        "due_date": "2026-11-17",
+        "currency": "EUR",
+        "line_items": [
+          {
+            "description": "Housse de protection écran",
+            "quantity": "1",
+            "unit_price": "485.00",
+            "amount": "485.00"
+          }
+        ],
+        "subtotal": "485.00",
+        "tax": "0.00",
+        "total": "485.00"
+      },
+      "pdf_sha256": "a9f9b53354ab129d0f947f735bc6f9d9aedd83eaf01b6157c4911d8b148e9064"
+    },
+    {
+      "doc_id": "inv-040",
+      "file": "inv-040.pdf",
+      "message_id": "<inv-040@eval.synthetic.invalid>",
+      "sender": "billing@pennwick-stationers.example",
+      "layout": "totals_top",
+      "number_style": "us",
+      "date_style": "iso",
+      "variant": "noisy",
+      "vendor_known": true,
+      "tax_rate_percent": "0",
+      "traps": [],
+      "duplicate_of": null,
+      "expected": {
+        "route": "auto_approve",
+        "reasons": []
+      },
+      "extraction": {
+        "vendor_name": "Pennwick Stationers Ltd",
+        "vendor_tax_id": "GB987654321",
+        "invoice_number": "PS-43476",
+        "invoice_date": "2026-10-27",
+        "due_date": "2026-11-10",
+        "currency": "GBP",
+        "line_items": [
+          {
+            "description": "Correspondence cards (50)",
+            "quantity": "3",
+            "unit_price": "90.67",
+            "amount": "272.01"
+          }
+        ],
+        "subtotal": "272.01",
+        "tax": "0.00",
+        "total": "272.01"
+      },
+      "pdf_sha256": "71a531595f0dcc0172ee9c2bba37a14eff74c85f0b5891858bfb8543e6d3319f"
+    }
+  ]
+}

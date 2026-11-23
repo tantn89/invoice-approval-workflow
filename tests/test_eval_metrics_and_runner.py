@@ -23,6 +23,7 @@ from invoice_workflow.evaluation.eval_metrics import (
     stability,
     summarize,
 )
+from invoice_workflow.evaluation.eval_offline_regrade import regrade_run
 from invoice_workflow.evaluation.eval_runner import run_pass, write_json
 from invoice_workflow.evaluation.eval_summary_markdown import render_summary_markdown
 from invoice_workflow.evaluation.live_demo_run import pick_demo_invoices
@@ -166,6 +167,17 @@ def test_runner_with_oracle_llm_scores_perfectly_and_resummarizes_offline(
     md = (run_dir / "summary.md").read_text(encoding="utf-8")
     assert "**100.0%** (39/39)" in md and "| pass 1 | pass 2 |" in md
     assert md == render_summary_markdown(json.loads((run_dir / "summary.json").read_text()))
+
+    # Offline regrade: the stored extractions are replayed, no model is called, and the
+    # measured LLM timings are kept from the original run.
+    out_dir = tmp_path / "regraded"
+    regrade_run(run_dir, dataset, out_dir, settings)
+    regraded = json.loads((out_dir / "pass-1.json").read_text(encoding="utf-8"))
+    assert regraded["regraded"]["replayed_extractions"] == 39
+    assert [o["route"] for o in regraded["invoices"]] == [o["route"] for o in record["invoices"]]
+    assert [o["llm_calls"] for o in regraded["invoices"]] == [
+        o["llm_calls"] for o in record["invoices"]]
+    assert llm.calls == 39  # unchanged: the oracle was not asked again
 
     auto, needs, dup = pick_demo_invoices(manifest)
     assert auto["expected"]["route"] == "auto_approve" and dup["duplicate_of"] == auto["doc_id"]

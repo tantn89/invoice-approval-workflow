@@ -3,6 +3,7 @@
     invoice-eval generate [--out dataset] [--seed 20261123]
     invoice-eval run [--dataset dataset] [--results results] [--passes 2] [--run-id ID]
     invoice-eval summarize results/<run-id>        # offline, from the saved outcomes
+    invoice-eval regrade results/<run-id>          # stored extractions, current rules, no LLM
     invoice-eval demo-live [--dataset dataset] [--out results/live-demo.json]
 """
 
@@ -106,6 +107,11 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--run-id")
     s = sub.add_parser("summarize", help="recompute the summary from saved outcomes (offline)")
     s.add_argument("run_dir", type=Path)
+    rg = sub.add_parser("regrade", help="re-grade a run's stored extractions with the current"
+                                        " rules (offline, no LLM call)")
+    rg.add_argument("run_dir", type=Path)
+    rg.add_argument("--dataset", type=Path, default=Path("dataset"))
+    rg.add_argument("--out", type=Path)
     d = sub.add_parser("demo-live", help="3 invoices through the real Sheet and Telegram")
     d.add_argument("--dataset", type=Path, default=Path("dataset"))
     d.add_argument("--out", type=Path, default=Path("results/live-demo.json"))
@@ -120,6 +126,13 @@ def main(argv: list[str] | None = None) -> None:
     elif args.cmd == "summarize":
         summarize_run(args.run_dir)
         print(f"wrote {args.run_dir / 'summary.json'} and summary.md")
+    elif args.cmd == "regrade":
+        from .eval_offline_regrade import regrade_run
+
+        out = args.out or args.run_dir.with_name(args.run_dir.name + "-regraded")
+        regrade_run(args.run_dir, args.dataset, out, _settings())
+        summarize_run(out)
+        print(f"wrote re-graded passes and the summary to {out}")
     elif args.cmd == "demo-live":
         cmd_demo_live(args.dataset, args.out)
 
