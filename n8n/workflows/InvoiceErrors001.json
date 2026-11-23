@@ -1,0 +1,294 @@
+{
+  "id": "InvoiceErrors001",
+  "name": "Invoice error handler (n8n)",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "08a5fc32-ee40-51c5-b89c-3855487b09b0",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "n8n_processed"
+        },
+        "options": {}
+      },
+      "id": "9c5d1499-5e28-5ffc-bc3a-2623929ea819",
+      "name": "Read deliveries",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        240,
+        200
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "InvSheetsSvcAcc1",
+          "name": "Invoice Sheets service account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Error workflow: one n8n_dead_letter row per failed execution, and the claimed delivery (found\n// by the execution id written at claim time) moves to status dead_letter. Re-sending the same\n// message retries it. Bot tokens are scrubbed from error text before it reaches the Sheet.\nconst e = $('On workflow error').first().json;\nconst executionId = String(e.execution?.id ?? '');\nconst message = String(e.execution?.error?.message || e.trigger?.error?.message || 'unknown error')\n  .replace(/bot\\d+:[A-Za-z0-9_-]+/g, 'bot<redacted>')\n  .replace(/Bearer\\s+\\S+/gi, 'Bearer <redacted>')\n  .slice(0, 500);\nconst delivery = $('Read deliveries').all().map((i) => i.json)\n  .find((r) => r.execution_id !== undefined && String(r.execution_id) === executionId);\nconst failedAt = new Date().toISOString().replace(/\\.\\d{3}Z$/, '+00:00');\nreturn [{\n  json: {\n    dead_letter: {\n      failed_at: failedAt,\n      workflow: String(e.workflow?.name || ''),\n      execution_id: executionId,\n      node: String(e.execution?.lastNodeExecuted || ''),\n      error: message,\n      idempotency_key: delivery ? delivery.idempotency_key : '',\n    },\n    delivery_update: delivery ? { idempotency_key: delivery.idempotency_key, status: 'dead_letter', error: message } : null,\n  },\n}];\n"
+      },
+      "id": "e7622337-dc50-5321-b5de-2c85ea9686b5",
+      "name": "Dead-letter record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: $json.dead_letter };\n"
+      },
+      "id": "d03e2727-47c7-5971-8228-bd3202abf507",
+      "name": "Dead-letter row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "n8n_dead_letter"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        }
+      },
+      "id": "b21fcde9-87b2-517e-9ba2-54188e4d6395",
+      "name": "Append dead letter",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        960,
+        0
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "InvSheetsSvcAcc1",
+          "name": "Invoice Sheets service account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e29eda93-8984-517d-8d8a-51a8e649d0f5",
+              "leftValue": "={{ $json.delivery_update !== null }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "91664489-c491-5824-b5c2-1d29b18146ee",
+      "name": "Delivery claimed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: $json.delivery_update };\n"
+      },
+      "id": "02a3780b-234a-5023-80ae-f38d87fd0ccf",
+      "name": "Delivery dead-letter row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "n8n_processed"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "idempotency_key"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        }
+      },
+      "id": "f0fdbcc7-12e5-55ef-860e-0c8f14fcaba6",
+      "name": "Mark delivery dead-lettered",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1200,
+        400
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "InvSheetsSvcAcc1",
+          "name": "Invoice Sheets service account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Read deliveries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read deliveries": {
+      "main": [
+        [
+          {
+            "node": "Dead-letter record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dead-letter record": {
+      "main": [
+        [
+          {
+            "node": "Dead-letter row",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Delivery claimed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dead-letter row": {
+      "main": [
+        [
+          {
+            "node": "Append dead letter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery claimed?": {
+      "main": [
+        [
+          {
+            "node": "Delivery dead-letter row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery dead-letter row": {
+      "main": [
+        [
+          {
+            "node": "Mark delivery dead-lettered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "saveDataSuccessExecution": "all"
+  },
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "6ede0e10-2860-41ff-b63e-cdfc214c1e85",
+  "sourceWorkflowId": null,
+  "tags": []
+}

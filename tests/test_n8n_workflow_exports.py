@@ -1,0 +1,217 @@
+"""The committed n8n exports: they load, use native nodes, reference credentials by id only,
+embed no secret or instance data, and their Code nodes match n8n/code/ and the builder."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from invoice_workflow.adapters.ports import LEDGER_COLUMNS
+from invoice_workflow.adapters.telegram_approver import N8N_CALLBACK_PREFIX
+from invoice_workflow.n8n_support.n8n_setup_cli import (
+    CREDENTIALS,
+    VOLATILE_EXPORT_KEYS,
+    WORKFLOW_IDS,
+    scrub_export,
+)
+from invoice_workflow.n8n_support.n8n_sheet_tabs import (
+    DEAD_LETTER_TAB,
+    LEDGER_TAB,
+    PROCESSED_TAB,
+    SheetTabs,
+    column_letter,
+)
+from invoice_workflow.n8n_support.n8n_workflow_builder import build_all
+
+ROOT = Path(__file__).resolve().parents[1]
+EXPORT_DIR = ROOT / "n8n" / "workflows"
+EXPORTS = {p.stem: json.loads(p.read_text(encoding="utf-8"))
+           for p in sorted(EXPORT_DIR.glob("*.json"))}
+BY_KEY = {key: EXPORTS[wid] for key, wid in WORKFLOW_IDS.items()}
+
+
+def nodes(doc: dict[str, Any], ntype: str | None = None) -> list[dict[str, Any]]:
+    return [n for n in doc["nodes"] if ntype is None or n["type"] == ntype]
+
+
+def test_every_workflow_is_exported_with_its_fixed_id() -> None:
+    assert set(EXPORTS) == set(WORKFLOW_IDS.values())
+    for wid, doc in EXPORTS.items():
+        assert doc["id"] == wid and doc["active"] is False
+        names = {n["name"] for n in doc["nodes"]}
+        for src in doc["connections"]:  # every connection joins existing nodes
+            assert src in names
+            for outs in doc["connections"][src]["main"]:
+                assert all(c["node"] in names for c in outs)
+
+
+@pytest.mark.parametrize(("key", "required"), [
+    ("intake", {"webhook", "respondToWebhook", "extractFromFile", "httpRequest", "code",
+                "googleSheets", "if", "switch", "telegram"}),
+    ("poller", {"scheduleTrigger", "httpRequest", "code", "googleSheets", "switch",
+                "telegram", "set"}),
+    ("errors", {"errorTrigger", "code", "googleSheets", "if"}),
+    ("folder", {"localFileTrigger", "readWriteFile", "code", "httpRequest"}),
+])
+def test_workflows_are_built_from_native_n8n_nodes(key: str, required: set[str]) -> None:
+    types = {n["type"] for n in BY_KEY[key]["nodes"]}
+    assert all(t.startswith("n8n-nodes-base.") for t in types)
+    assert {t.removeprefix("n8n-nodes-base.") for t in types} == required
+
+
+def test_credentials_are_referenced_by_id_and_name_only() -> None:
+    known = {cid: (name, ctype) for cid, name, ctype in CREDENTIALS.values()}
+    seen = set()
+    for doc in EXPORTS.values():
+        for node in nodes(doc):
+            for ctype, ref in (node.get("credentials") or {}).items():
+                assert set(ref) == {"id", "name"}
+                assert known[ref["id"]] == (ref["name"], ctype)
+                seen.add(ref["id"])
+    assert seen == set(known)
+
+
+SECRET_PATTERNS = [
+    r"\d{6,}:[A-Za-z0-9_-]{30,}",         # Telegram bot token
+    r"PRIVATE KEY",                        # service-account key
+    r"Bearer\s+[A-Za-z0-9._-]{16,}",       # guard token
+    r"[\w.+-]+@[\w-]+\.(local|com|org)\b",  # e-mail (owner account)
+    r"\b1[A-Za-z0-9_-]{40,}\b",            # Google spreadsheet id
+]
+
+
+@pytest.mark.parametrize("wid", sorted(WORKFLOW_IDS.values()))
+def test_exports_embed_no_secret_or_instance_data(wid: str) -> None:
+    doc = EXPORTS[wid]
+    text = json.dumps(doc)
+    for pattern in SECRET_PATTERNS:
+        assert not re.search(pattern, text), pattern
+    assert not set(VOLATILE_EXPORT_KEYS) & set(doc)
+    assert "instanceId" not in (doc.get("meta") or {})
+    for node in nodes(doc, "n8n-nodes-base.googleSheets"):
+        assert node["parameters"]["documentId"]["value"] == "={{ $env.INVOICE_SHEET_ID }}"
+    for node in nodes(doc, "n8n-nodes-base.telegram"):
+        if "chatId" in node["parameters"]:
+            assert node["parameters"]["chatId"] == "={{ $env.TELEGRAM_CHAT_ID }}"
+
+
+def test_exported_nodes_match_the_builder_and_code_sources() -> None:
+    built = build_all()
+    for key, doc in BY_KEY.items():
+        exported = {n["name"]: n for n in doc["nodes"]}
+        for node in built[key]["nodes"]:
+            got = exported[node["name"]]
+            assert (got["type"], got["typeVersion"]) == (node["type"], node["typeVersion"])
+            if node["type"] == "n8n-nodes-base.code":
+                assert got["parameters"]["jsCode"] == node["parameters"]["jsCode"], node["name"]
+        assert doc["connections"] == built[key]["connections"]
+
+
+def test_sheet_nodes_use_the_shared_ledger_and_n8n_tabs() -> None:
+    tabs = {n["parameters"]["sheetName"]["value"] for doc in EXPORTS.values()
+            for n in nodes(doc, "n8n-nodes-base.googleSheets")}
+    assert tabs == {LEDGER_TAB, PROCESSED_TAB, DEAD_LETTER_TAB}
+    for doc in EXPORTS.values():
+        for n in nodes(doc, "n8n-nodes-base.googleSheets"):
+            p = n["parameters"]
+            assert p["authentication"] == "serviceAccount"
+            if p["operation"] in ("update", "appendOrUpdate"):
+                assert p["columns"]["matchingColumns"] == ["idempotency_key"]
+
+
+def _code(key: str, name: str) -> str:
+    node = next(n for n in BY_KEY[key]["nodes"] if n["name"] == name)
+    return str(node["parameters"]["jsCode"])
+
+
+def test_validation_constants_match_the_code_first_build() -> None:
+    js = _code("intake", "Validate and route")
+    vendors = json.loads((ROOT / "config" / "known-vendors.json").read_text(encoding="utf-8"))
+    listed = re.search(r"KNOWN_VENDORS = \[(.*?)\];", js, re.S)
+    assert listed is not None
+    assert re.findall(r"'([^']+)'", listed.group(1)) == [v["name"] for v in vendors]
+    assert "DEFAULT_THRESHOLD = '1000'" in js and "{ VND: '25000000' }" in js
+    assert "TOLERANCE = '0.02'" in js and "MAX_AGE_DAYS = 365" in js
+    for column in LEDGER_COLUMNS:  # the ledger row carries every ledger column
+        assert re.search(rf"\b{column}:", js), column
+    assert "source: 'n8n'" in js
+
+
+def test_approval_buttons_carry_the_n8n_callback_prefix() -> None:
+    card = next(n for n in BY_KEY["intake"]["nodes"] if n["name"] == "Send approval card")
+    buttons = card["parameters"]["inlineKeyboard"]["rows"][0]["row"]["buttons"]
+    data = [b["additionalFields"]["callback_data"] for b in buttons]
+    assert data == [f"={{{{ '{N8N_CALLBACK_PREFIX}approve:' + $json.approval_id }}}}",
+                    f"={{{{ '{N8N_CALLBACK_PREFIX}reject:' + $json.approval_id }}}}"]
+    assert "n8n:(approve|reject)" in _code("poller", "Pick n8n decisions")
+
+
+def test_scrub_export_removes_instance_state() -> None:
+    raw = {"id": "W1", "name": "x", "active": True, "nodes": [], "connections": {},
+           "shared": [{"project": {"name": "Owner <owner@example.local>"}}],
+           "staticData": {"global": {"offset": 5}}, "meta": {"instanceId": "abc"},
+           "createdAt": "t", "updatedAt": "t", "versionId": "v"}
+    out = scrub_export(raw)
+    assert out == {"id": "W1", "name": "x", "active": False, "nodes": [], "connections": {},
+                   "meta": None, "versionId": "v"}
+
+
+class FakeSession:
+    """In-memory Sheets values API: enough for tab creation, header writes and backfill."""
+
+    def __init__(self, tabs: dict[str, list[list[str]]]) -> None:
+        self.tabs = tabs
+
+    def request(self, method: str, url: str, **kwargs: Any) -> Any:
+        path = url.split("/spreadsheets/sheet-id", 1)[1]
+        body: Any = {}
+        if method == "GET" and path == "":
+            body = {"sheets": [{"properties": {"title": t}} for t in self.tabs]}
+        elif method == "POST" and path == ":batchUpdate":
+            self.tabs[kwargs["json"]["requests"][0]["addSheet"]["properties"]["title"]] = []
+        elif path.startswith("/values/"):
+            a1 = path.removeprefix("/values/").replace("%21", "!").replace("%3A", ":")
+            tab, _, rng = a1.partition("!")
+            rows = self.tabs[tab]
+            if method == "GET":
+                header_only = re.fullmatch(r"[A-Z]+1:[A-Z]+1", rng) is not None
+                body = {"values": rows[:1] if header_only else rows}
+            else:  # PUT one cell or the header row
+                start = re.match(r"([A-Z]+)(\d+)", rng)
+                assert start is not None
+                col, row = ord(start.group(1)[0]) - ord("A"), int(start.group(2)) - 1
+                while len(rows) <= row:
+                    rows.append([])
+                values = kwargs["json"]["values"][0]
+                target = rows[row]
+                while len(target) < col + len(values):
+                    target.append("")
+                target[col:col + len(values)] = values
+
+        class Resp:
+            status_code = 200
+
+            def json(self) -> Any:
+                return body
+        return Resp()
+
+
+def test_prepare_sheet_adds_tabs_header_and_backfills_code_first_rows() -> None:
+    old_header = list(LEDGER_COLUMNS[:-1])
+    old_row = ["2026-11-23T09:56:00+00:00", "k1", "1", "Acme"] + [""] * 10 + ["posted"]
+    fake = FakeSession({"ledger": [old_header, old_row]})
+    result = SheetTabs(fake, "sheet-id").prepare()  # type: ignore[arg-type]
+    assert result["ledger_header_changed"] and result["ledger_rows_backfilled"] == 1
+    assert fake.tabs["ledger"][0] == list(LEDGER_COLUMNS)
+    assert fake.tabs["ledger"][1][-1] == "code-first"
+    assert fake.tabs[PROCESSED_TAB][0][0] == "idempotency_key"
+    assert fake.tabs[DEAD_LETTER_TAB][0][0] == "failed_at"
+    assert SheetTabs(fake, "sheet-id").prepare()["ledger_rows_backfilled"] == 0  # idempotent
+
+
+def test_column_letters() -> None:
+    assert [column_letter(i) for i in (0, 15, 25, 26)] == ["A", "P", "Z", "AA"]

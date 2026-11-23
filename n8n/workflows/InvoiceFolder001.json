@@ -1,0 +1,133 @@
+{
+  "id": "InvoiceFolder001",
+  "name": "Invoice folder intake (n8n)",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "triggerOn": "folder",
+        "path": "={{ $env.N8N_USER_FOLDER }}/files/invoice-inbox",
+        "events": [
+          "add"
+        ],
+        "options": {
+          "awaitWriteFinish": true,
+          "depth": 0
+        }
+      },
+      "id": "06d9a89a-846f-5777-a074-02cd241811ab",
+      "name": "New PDF in inbox",
+      "type": "n8n-nodes-base.localFileTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{ $json.path }}",
+        "options": {}
+      },
+      "id": "e35bc55e-729f-5d62-b1b7-502aa9e07e3d",
+      "name": "Read PDF",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Folder intake adapter: a PDF dropped into the inbox becomes the same email-shaped payload\n// the webhook takes, with message id `folder:<file name>` (as in the code-first folder\n// watcher). Re-dropping the same bytes under the same name is a no-op by idempotency key.\nconst path = String($('New PDF in inbox').first().json.path || '');\nconst filename = path.split('/').pop();\nconst pdf = await this.helpers.getBinaryDataBuffer(0, 'data');\nreturn [{\n  json: {\n    payload: {\n      message_id: `folder:${filename}`,\n      from: 'folder-watch',\n      subject: filename,\n      attachments: [{ filename, content_type: 'application/pdf', content_base64: pdf.toString('base64') }],\n    },\n  },\n}];\n"
+      },
+      "id": "f1b435cb-3231-5742-b2cd-673c0d6d5640",
+      "name": "Folder delivery",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5678/webhook/invoice-intake",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "14f23b21-9ed3-5ef3-bd48-5d1ba8ae22bc",
+      "name": "Post to intake webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "InvWebhookToken1",
+          "name": "Invoice webhook token"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New PDF in inbox": {
+      "main": [
+        [
+          {
+            "node": "Read PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PDF": {
+      "main": [
+        [
+          {
+            "node": "Folder delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Folder delivery": {
+      "main": [
+        [
+          {
+            "node": "Post to intake webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "errorWorkflow": "InvoiceErrors001",
+    "saveDataSuccessExecution": "all"
+  },
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "e1b64a4a-d00f-400a-85c3-e50d67d978ef",
+  "sourceWorkflowId": null,
+  "tags": []
+}

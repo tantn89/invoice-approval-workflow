@@ -1,0 +1,641 @@
+{
+  "id": "InvoicePoller001",
+  "name": "Invoice approval poller (n8n)",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 20
+            }
+          ]
+        }
+      },
+      "id": "dcf2889a-3e08-5b88-90a0-501844bd845d",
+      "name": "Every 20 seconds",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1578d300-d5c4-5cb6-b547-d5ee9f06476d",
+              "name": "chat_id",
+              "value": "={{ $env.TELEGRAM_CHAT_ID }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "34cc7470-6a36-5e02-9529-e3cde8a83a05",
+      "name": "Poll settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// getUpdates request from the offset kept in workflow static data. timeout=0 (short poll):\n// the schedule is the loop, and a short call keeps the window for a 409 conflict with the\n// code-first long-poller tiny if both ever run at once.\nconst state = $getWorkflowStaticData('global');\nconst request = { timeout: 0, limit: 100, allowed_updates: ['callback_query'] };\nif (state.offset) request.offset = state.offset;\nreturn [{ json: { request, chat_id: String($json.chat_id || '') } }];\n"
+      },
+      "id": "2abc0940-4e18-5683-91fe-93d78946516b",
+      "name": "Poll state",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/getUpdates",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "291a89f1-0100-56a2-9732-45840b24e2ec",
+      "name": "Get updates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        200
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Non-consuming poll. The bot is shared with the code-first build, whose cards are pending,\n// and Telegram confirms (deletes) every update below the offset a getUpdates call passes.\n// So the offset only advances over a contiguous run of updates this workflow owns (callback\n// data `n8n:...`); the first code-first callback stops it, and that press stays queued for\n// the code-first poller. n8n presses behind it are remembered by update_id in static data so\n// they are applied once. Telegram keeps unconfirmed updates for 24 hours.\nconst state = $getWorkflowStaticData('global');\nconst settings = $('Poll state').first().json;\nconst resp = $json;\n// Telegram or the network is down (the request node never errors, so the token-bearing URL\n// cannot land in an error record): skip this tick; the next one retries from the same offset.\nif (resp.ok !== true) return [];\n\nconst now = Math.floor(Date.now() / 1000);\nconst handled = state.handled || {};\nlet offset = state.offset || 0;\nlet contiguous = true;\nconst decisions = [];\nfor (const u of resp.result || []) {\n  const q = u.callback_query;\n  const data = q ? String(q.data || '') : '';\n  const ours = !q || data.startsWith('n8n:');\n  if (!ours) { contiguous = false; continue; }\n  if (contiguous) offset = u.update_id + 1;\n  if (!q || handled[u.update_id]) continue;\n  handled[u.update_id] = now;\n  const m = /^n8n:(approve|reject):([0-9a-f]{16})$/.exec(data);\n  const chat = String(q.message?.chat?.id ?? '');\n  if (!m || chat !== settings.chat_id) continue; // malformed or another chat: ignore quietly\n  decisions.push({\n    json: {\n      update_id: u.update_id,\n      query_id: q.id,\n      approve: m[1] === 'approve',\n      approval_id: m[2],\n      actor: `telegram:${q.from?.username || q.from?.id || 'unknown'}`,\n      message_id: q.message?.message_id ?? null,\n      message_text: String(q.message?.text || ''),\n    },\n  });\n}\nfor (const id of Object.keys(handled)) {\n  if (Number(id) < offset || now - handled[id] > 2 * 86400) delete handled[id];\n}\nstate.offset = offset;\nstate.handled = handled;\nreturn decisions;\n"
+      },
+      "id": "0fb3a2d8-6518-543f-b85c-466688d12496",
+      "name": "Pick n8n decisions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "n8n_processed"
+        },
+        "options": {}
+      },
+      "id": "28de0c32-da89-5da3-81fc-fa33c5b2bebc",
+      "name": "Read deliveries",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1200,
+        200
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "InvSheetsSvcAcc1",
+          "name": "Invoice Sheets service account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ledger"
+        },
+        "options": {}
+      },
+      "id": "b2f73924-4e21-52e2-ad4f-9ce63aed2ffa",
+      "name": "Read ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1440,
+        200
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "InvSheetsSvcAcc1",
+          "name": "Invoice Sheets service account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn each button press into an action. Only a delivery still awaiting approval is decided;\n// a second press (or a late press) is answered as already decided. The ledger row is written\n// exactly once: when a crash left it written already, only the delivery status is recorded.\nconst deliveries = $('Read deliveries').all().map((i) => i.json).filter((r) => r.approval_id);\nconst ledgerKeys = new Set($('Read ledger').all().map((i) => i.json.idempotency_key).filter(Boolean));\nconst nowIso = new Date().toISOString().replace(/\\.\\d{3}Z$/, '+00:00');\nconst decidedNow = new Set();\n\nreturn $('Pick n8n decisions').all().map(({ json: d }) => {\n  const row = deliveries.find((r) => String(r.approval_id) === d.approval_id);\n  const base = { ...d, action: 'reply' };\n  if (!row) return { json: { ...base, outcome: 'Unknown invoice.' } };\n  if (row.status !== 'awaiting_approval' || decidedNow.has(d.approval_id)) {\n    return { json: { ...base, outcome: `Already decided (${decidedNow.has(d.approval_id) ? 'just now' : row.status}).` } };\n  }\n  decidedNow.add(d.approval_id);\n  const status = d.approve ? 'posted' : 'rejected';\n  const ledgerRow = { ...JSON.parse(row.ledger_row_json), posted_at: nowIso, decided_by: d.actor, status, source: 'n8n' };\n  const verb = d.approve ? 'Approved' : 'Rejected';\n  return {\n    json: {\n      ...base,\n      action: ledgerKeys.has(row.idempotency_key) ? 'record' : 'write',\n      idempotency_key: row.idempotency_key,\n      status,\n      decided_at: nowIso,\n      ledger_row: ledgerRow,\n      outcome: `${verb} by ${d.actor}: ${d.approve ? 'posted to the ledger' : 'recorded as rejected'}.`,\n    },\n  };\n});\n"
+      },
+      "id": "fd0a2004-4653-5252-8c82-88ed5337dea0",
+      "name": "Apply decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cf1985c6-3b47-5ab9-a951-dfa1c3b46e6b",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "write",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "write"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "def2f935-6ef6-5a05-b787-4dc4c142c9e5",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "record",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "record"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "1a6a238e-d460-5685-bfd5-48a739b5ff04",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "reply",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reply"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "267820ab-d4a5-56cb-aa31-e2763bfe05ce",
+      "name": "Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1920,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: $json.ledger_row };\n"
+      },
+      "id": "486d1202-9500-5e7a-b998-72f2805e7bdc",
+      "name": "Decided ledger row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ledger"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        }
+      },
+      "id": "245bf718-0f04-5829-9c8f-3255bba35c09",
+      "name": "Append decided row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2400,
+        0
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "InvSheetsSvcAcc1",
+          "name": "Invoice Sheets service account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The n8n_processed update for a decided delivery (after the ledger append, or directly when\n// the ledger row already existed).\nconst d = $('Apply decision').item.json;\nreturn {\n  json: {\n    idempotency_key: d.idempotency_key,\n    status: d.status,\n    decided_by: d.ledger_row.decided_by,\n    decided_at: d.decided_at,\n  },\n};\n"
+      },
+      "id": "4329e578-5f10-5424-90c9-73fadfc83531",
+      "name": "Decision outcome row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.INVOICE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "n8n_processed"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "idempotency_key"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        }
+      },
+      "id": "057b4d39-8cf9-5851-829f-730434c71871",
+      "name": "Record decision",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2880,
+        200
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "InvSheetsSvcAcc1",
+          "name": "Invoice Sheets service account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// What to show the approver: a toast on the button and the outcome appended to the card,\n// which also removes its buttons (editMessageText without reply_markup).\nconst d = $('Apply decision').item.json;\nreturn {\n  json: {\n    query_id: d.query_id,\n    message_id: d.message_id,\n    toast: d.outcome.slice(0, 190),\n    card_text: `${d.message_text}\\n\\n${d.outcome}`.slice(0, 4000),\n  },\n};\n"
+      },
+      "id": "5d7af768-0399-5d81-9e76-348dd090bddc",
+      "name": "Card reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{ $json.query_id }}",
+        "additionalFields": {
+          "text": "={{ $json.toast }}"
+        }
+      },
+      "id": "57b6b9fb-ffc1-584e-aae9-704586e54af4",
+      "name": "Answer button",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3360,
+        400
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "InvTelegramBot01",
+          "name": "Invoice Telegram bot"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "editMessageText",
+        "messageType": "message",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "messageId": "={{ $('Card reply').item.json.message_id }}",
+        "text": "={{ $('Card reply').item.json.card_text }}",
+        "additionalFields": {}
+      },
+      "id": "21c06b4e-ee7e-5b27-b76e-831dc0de4bdf",
+      "name": "Close card",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3600,
+        400
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "InvTelegramBot01",
+          "name": "Invoice Telegram bot"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Every 20 seconds": {
+      "main": [
+        [
+          {
+            "node": "Poll settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll settings": {
+      "main": [
+        [
+          {
+            "node": "Poll state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll state": {
+      "main": [
+        [
+          {
+            "node": "Get updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get updates": {
+      "main": [
+        [
+          {
+            "node": "Pick n8n decisions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick n8n decisions": {
+      "main": [
+        [
+          {
+            "node": "Read deliveries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read deliveries": {
+      "main": [
+        [
+          {
+            "node": "Read ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read ledger": {
+      "main": [
+        [
+          {
+            "node": "Apply decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply decision": {
+      "main": [
+        [
+          {
+            "node": "Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action": {
+      "main": [
+        [
+          {
+            "node": "Decided ledger row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decision outcome row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Card reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decided ledger row": {
+      "main": [
+        [
+          {
+            "node": "Append decided row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append decided row": {
+      "main": [
+        [
+          {
+            "node": "Decision outcome row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision outcome row": {
+      "main": [
+        [
+          {
+            "node": "Record decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record decision": {
+      "main": [
+        [
+          {
+            "node": "Card reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Card reply": {
+      "main": [
+        [
+          {
+            "node": "Answer button",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer button": {
+      "main": [
+        [
+          {
+            "node": "Close card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "errorWorkflow": "InvoiceErrors001",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": true
+  },
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "2ccb88d6-68ea-4550-840c-760547f7850d",
+  "sourceWorkflowId": null,
+  "tags": []
+}
