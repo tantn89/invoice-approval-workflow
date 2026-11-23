@@ -2,11 +2,13 @@
 
 1. a clean small invoice from a known vendor -> auto-approved and posted to the Sheet;
 2. an invoice over the threshold -> Telegram approval card;
-3. a re-send of invoice 1 (same vendor and number, new message) -> card, flagged duplicate.
+3. a different PDF with invoice 1's vendor, number and amounts (new message) -> card, flagged
+   duplicate.
 
 Cards are left pending: decisions are applied by `invoice-workflow serve` (or
 `poll-approvals`) against the same app DB, which must be running when a button is pressed:
-Telegram drops a press after about 150 s. Repeating the command is safe: deliveries are
+an uncollected press expires after about 150 s (per the Bot API server source, not
+measured). Repeating the command is safe: deliveries are
 idempotent, so already-ingested demo invoices are reported, not processed again.
 """
 

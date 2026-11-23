@@ -6,7 +6,7 @@ Description=n8n for the invoice approval workflow (127.0.0.1:5678)
 After=network-online.target llm-api-guard.service
 Wants=network-online.target
 StartLimitIntervalSec=0
-# Written by scripts/n8n_setup.py write-runtime-vars (chmod 600).
+# Written by `invoice-n8n write-runtime-vars` (chmod 600); restart the unit after rewriting it.
 ConditionPathExists=%h/.config/invoice-workflow/n8n-runtime.vars
 
 [Service]

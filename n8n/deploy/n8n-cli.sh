@@ -40,7 +40,9 @@ export GENERIC_TIMEZONE=Asia/Bangkok
 export TZ=Asia/Bangkok
 
 # The poller reads the bot token and chat id from the environment (the Telegram node has no
-# getUpdates operation); the Code nodes need node:crypto for sha256 idempotency keys.
+# getUpdates operation), and the Code nodes read the rule settings and APPROVER_USER_IDS from
+# it. That also lets any Code node read the token: the instance runs only these workflows.
+# The Code nodes need node:crypto for sha256 idempotency keys.
 export N8N_BLOCK_ENV_ACCESS_IN_NODE=false
 export NODE_FUNCTION_ALLOW_BUILTIN=crypto
 # n8n 2.x disables the Local File Trigger by default; re-enable it, keep Execute Command off.

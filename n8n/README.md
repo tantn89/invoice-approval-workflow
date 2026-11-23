@@ -26,31 +26,48 @@ The [approval poller canvas](../docs/media/n8n-canvas-poller.png) has its own sc
 3. **Payload valid?** (IF). A bad payload goes to **Reject payload** (Respond to Webhook,
    422/413).
 4. **Read deliveries** (Google Sheets, tab `n8n_processed`), then **Check delivery** (Code).
-   A key that was seen before is a duplicate delivery.
-5. **Acknowledge delivery** (Respond to Webhook, 202 with the key and a `duplicate` flag).
-6. **New delivery?** (IF). A re-delivery stops here, so it costs no LLM call and writes nothing.
-7. **Extract PDF text** (Extract From File, PDF).
-8. **Claim row** (Code), then **Claim delivery** (Sheets append-or-update in
-   `n8n_processed`). The row is claimed with status `received` and the execution id.
+   A key that was seen before is a duplicate delivery, and so is a second copy of an
+   attachment in the same request. A `dead_letter` row, or a `received` row older than
+   15 minutes (an execution that died), may run again. Each new delivery gets a claim key:
+   the idempotency key plus the state it was read in.
+5. **Has new delivery?** (IF). If every delivery is a duplicate, the flow goes straight to the
+   acknowledgement, with no LLM call and no write.
+6. **Delivery claim row** (Code), **Append claims** (Sheets append to `n8n_claims`), **Read
+   claims** (Sheets), then **Confirm claim** (Code). Sheets has no unique constraint but keeps
+   appended rows in order, so the first claim row younger than 60 s for a claim key wins.
+   Concurrent executions of one message all read the same first row: exactly one goes on, and
+   the others answer `duplicate`.
+7. **Claimed?** (IF), **Extract PDF text** (Extract From File, PDF), then **Claim row** (Code)
+   and **Claim delivery** (Sheets append-or-update in `n8n_processed`): the delivery is
+   recorded with status `received` and the execution id.
+8. **Acknowledge delivery** (Respond to Webhook, 202 with the key and a `duplicate` flag). It
+   answers only after the claim is recorded, so a crash after the answer leaves a `received`
+   row that a re-send reopens once it is stale. **Proceed?** (IF) then lets only the claimed
+   deliveries go on.
 9. **Build LLM request** (Code). It uses the code-first prompt: JSON mode, temperature 0,
-   the PDF text fenced as untrusted data. A PDF without a text layer throws, which
-   dead-letters it.
+   the PDF text fenced as untrusted data, with `<document>` tags inside it escaped. A PDF
+   without a text layer throws, which dead-letters it.
 10. **Guard chat completion** (HTTP Request, `http://127.0.0.1:18431/v1/chat/completions`,
     bearer credential, 3 tries with 3 s waits).
 11. **Schema and grounding check** (Code). This ports `InvoiceExtraction`: extra keys are
-    forbidden, money has 2 decimals, quantity has 4. It also ports `ground_extraction`:
-    every value must appear in the PDF text in a usual print format.
+    forbidden, money has 2 decimals, quantity has 4. It also ports `ground_extraction`
+    (every value must appear in the PDF text in a usual print format; a number grouped with
+    no-break spaces is one number) and `find_instruction_text` (the same patterns; a test
+    compares them).
 12. **Read ledger** (Sheets, tab `ledger`), then **Restore extractions** (Code).
 13. **Validate and route** (Code). This ports `validate_invoice` and `route_invoice`:
     - grounding;
     - line amounts and the line sum against the subtotal;
-    - subtotal + tax = total, with a 0.02 tolerance;
-    - dates;
+    - subtotal + tax = total, within `AMOUNT_TOLERANCE`;
+    - dates, within `MAX_INVOICE_AGE_DAYS`;
     - duplicates against the shared ledger and open n8n deliveries;
-    - known vendors;
-    - thresholds per currency (1000, or VND 25,000,000).
+    - known vendors, each bound to its tax id (`vendor_tax_id_mismatch`);
+    - instruction-like text in the PDF (`instructions_in_document`);
+    - thresholds per currency (`AUTO_APPROVE_THRESHOLD`, `AUTO_APPROVE_THRESHOLDS`).
 
-    Amounts use exact BigInt fixed-point arithmetic, never floats.
+    The rule settings come from the n8n environment, which `invoice-n8n write-runtime-vars`
+    writes from the same settings as the Python build (defaults: 1000, VND 25,000,000, 0.02,
+    365 days). Amounts use exact BigInt fixed-point arithmetic, never floats.
 14. **Route** (Switch) has three outputs:
     - `auto_approve`: **Ledger row**, then **Append ledger row** (Sheets, `status=posted`,
       `decided_by=auto`, `source=n8n`).
@@ -64,20 +81,34 @@ The [approval poller canvas](../docs/media/n8n-canvas-poller.png) has its own sc
 
 **Approval poller nodes:**
 1. **Every 20 seconds** (Schedule).
-2. **Poll settings** (Set: chat id from the environment).
+2. **Poll settings** (Set: chat id and `APPROVER_USER_IDS` from the environment).
 3. **Poll state** (Code: offset from workflow static data).
 4. **Get updates** (HTTP Request to Telegram `getUpdates`).
-5. **Pick n8n decisions** (Code).
+5. **Pick n8n decisions** (Code). A press from a user outside `APPROVER_USER_IDS` is flagged.
+   Nothing about a press is committed here: updates that need no write (another chat,
+   malformed data) are, and so is a tick without presses.
 6. **Read deliveries** and **Read ledger** (Sheets).
-7. **Apply decision** (Code).
-8. **Action** (Switch) has three outputs:
+7. **Apply decision** (Code). The ledger is the authority: if a row for the key exists (a
+   crash between the ledger append and the status record), the delivery gets that row's
+   status, even if it contradicts the press.
+8. **Decision claim row**, **Append decision claims**, **Read decision claims**, then
+   **Confirm decision** (Code). Overlapping poll runs both claim `decision:<key>`; only the
+   first fresh claim's run acts, and the other leaves the press for the next tick (`defer`).
+9. **Action** (Switch) has three outputs (a `defer` item matches none):
    - `write`: **Decided ledger row**, then **Append decided row**.
-   - `record`: the ledger row already exists, so only the status is recorded.
-   - `reply`: the press was a duplicate, late or unknown, so the approver only gets an answer.
-9. **Decision outcome row**, then **Record decision** (Sheets update in `n8n_processed`).
-10. **Card reply** (Code), then **Answer button** (Telegram `answerCallbackQuery`).
-11. **Close card** (Telegram `editMessageText`: the outcome is appended to the card and the
-    buttons are removed).
+   - `record`: the ledger row already exists, so only its status is recorded.
+   - `reply`: the press was a duplicate, late, unknown or from a non-approver, so the
+     approver only gets an answer.
+10. **Decision outcome row**, then **Record decision** (Sheets update in `n8n_processed`).
+11. **Card reply** (Code), then **Save poll state** (Code): only now, after the writes, is
+    the press added to `handled` and the offset moved past it. A press whose write failed is
+    polled again on the next tick.
+12. **Answer button** (Telegram `answerCallbackQuery`) and **Close card** (Telegram
+    `editMessageText`: the outcome is appended to the card and the buttons are removed).
+
+Every Sheets node retries 3 times, except the two ledger appends: a write that committed
+before an error would be written twice. Their retry is the next run, which finds the key in
+the ledger first.
 
 **Error handler nodes:**
 1. **On workflow error** (Error Trigger).
@@ -113,9 +144,10 @@ other's presses:
 
 **Limits:**
 - **Latency:** a decision is applied up to 20 s after the press, plus the run time.
-- **150-second window:** the Bot API server drops an unconfirmed `callback_query` about
-  150 s after the press, whether or not a poller has seen it (`add_update(CallbackQuery, …,
-  150, …)` in tdlib/telegram-bot-api). A code-first press is therefore lost unless the
+- **150-second window:** per the Bot API server source (not measured), an unconfirmed
+  `callback_query` expires about 150 s after the press, whether or not a poller has seen it
+  (`add_update(CallbackQuery, …, 150, …)` in tdlib/telegram-bot-api). A code-first press is
+  therefore lost unless the
   code-first build is running (`invoice-workflow serve`, or `poll-approvals` without `--once`)
   when the button is pressed; `invoice-workflow resend-approval <id>` sends a fresh card. The
   same expiry also clears a stuck offset, so neither poller can block the other for long.
@@ -127,26 +159,31 @@ other's presses:
   `poll-approvals` log it and poll again after 5 s; no press is lost, because nothing was
   confirmed.
 - **Token in the URL:** the Telegram node has no `getUpdates` operation, so the bot token
-  reaches that HTTP Request node through the n8n process environment, not a credential.
-  - The node never raises on an HTTP error, and a failed poll is simply skipped.
-  - Idle poller executions are not stored (`saveDataSuccessExecution: none`).
-- **Static data race:** static data is saved at the end of each execution, and n8n does not
-  stop a schedule run from overlapping the previous one. Runs take about 1–5 s against a
-  20 s interval, so overlap is unlikely. If two runs did overlap, both could see the same
-  press while the delivery is still `awaiting_approval` and write two ledger rows. The
-  code-first build prevents this with leases.
+  reaches that HTTP Request node through the n8n process environment, not a credential
+  (`N8N_BLOCK_ENV_ACCESS_IN_NODE=false`, so any Code node on the instance could read it).
+  - An HTTP error comes back as a normal response (`neverError`), and a network error
+    continues as regular output (`onError: continueRegularOutput`), so the execution does not
+    fail and the poll is skipped. That error text can contain the URL, and with it the token;
+    it stays out of storage because successful poller executions are not stored
+    (`saveDataSuccessExecution: none`).
+- **Overlapping runs:** n8n does not stop a schedule run from overlapping the previous one,
+  and static data is saved only at the end of a run, so it cannot be a lock. Decisions are
+  claimed in `n8n_claims` instead (step 8 above), so a press is applied by one run only.
+- **Quiet weeks:** after a week without updates Telegram may number new updates below the
+  saved offset; the poller takes the ids it gets, lower ones included.
 
 ## Differences from the code-first build
 
 | | code-first | n8n |
 |---|---|---|
-| State | SQLite (status machine, audit log, leases) | the `n8n_processed` Sheet tab plus n8n execution history |
-| Idempotency | UNIQUE key in SQLite | key looked up in `n8n_processed` before the claim (a near-simultaneous re-delivery can race) |
-| Retries | 3 tries per call; then `failed` runs with 1, 2, 4 min backoff; dead letter after 3 runs | 3 tries per node (guard, Telegram); then the execution fails and is dead-lettered; re-send to retry |
+| State | SQLite (status machine, audit log, fenced leases) | the `n8n_processed` and `n8n_claims` Sheet tabs, plus stored failed executions |
+| Idempotency | UNIQUE key in SQLite | key looked up in `n8n_processed`, then an append-only claim in `n8n_claims` (first fresh claim wins) |
+| Retries | 3 tries per call; then `failed` runs with 1, 2, 4 min backoff; dead letter after 3 runs | 3 tries per node (guard, Telegram, Sheets reads and updates; not ledger appends); then the execution fails and is dead-lettered; re-send to retry |
+| Rule settings | `app.env` / environment | the same values, written into the n8n environment by `invoice-n8n write-runtime-vars` |
 | PDF text | pypdf | Extract From File (pdf.js) |
 | Ledger columns | A..P, `source=code-first` | A..P, `source=n8n`, `invoice_id=n8n-<id>` |
 
-## Install (ubuntu-home, no sudo, no Docker)
+## Install (a Linux host, no sudo, no Docker)
 
 ```bash
 # 1. Node 24 (n8n 2.x needs it; the distro Node 22 also links native addons against
@@ -175,22 +212,26 @@ both the service and the CLI:
 
 ```bash
 .venv/bin/pip install -e .
-invoice-n8n write-runtime-vars    # ~/.config/invoice-workflow/n8n-runtime.vars (600) from app.env
-invoice-n8n prepare-sheet         # ledger header A..P (+ source backfill), n8n_processed, n8n_dead_letter
+invoice-n8n write-runtime-vars    # ~/.config/invoice-workflow/n8n-runtime.vars (600) from app.env:
+                                  #   bot token, chat id, sheet id, rule settings, APPROVER_USER_IDS
+invoice-n8n prepare-sheet         # ledger header A..P (+ source backfill), n8n_processed, n8n_claims, n8n_dead_letter
 cp n8n/deploy/n8n-invoice.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now n8n-invoice.service
 invoice-n8n import-credentials    # see below
-n8n/deploy/n8n-cli.sh import:workflow --separate --input=n8n/workflows
-invoice-n8n activate              # public API
+invoice-n8n import-workflows      # build, import (the poller's saved offset is kept), activate
 ```
 
-**Owner account and API key:** run this from Windows. The JSON is piped straight into the
-vault and never printed.
+Rerun `write-runtime-vars` and restart the unit after a change to the rule settings in
+`app.env`, so both builds keep applying the same thresholds.
+
+**Owner account and API key:** run this from your workstation. The JSON is piped straight into
+a local secret store and never printed (here PowerShell SecretManagement; `<host>` and
+`<vault>` are yours).
 
 ```powershell
-$j = (ssh ubuntu-home 'cd ~/projects/invoice-approval-workflow && .venv/bin/invoice-n8n bootstrap-owner') -join '' | ConvertFrom-Json
-Set-Secret -Vault LocalSecrets -Name invoice-workflow/N8N_OWNER_PASSWORD -Secret $j.owner_password -Metadata @{status='active'}
-Set-Secret -Vault LocalSecrets -Name invoice-workflow/N8N_API_KEY -Secret $j.api_key -Metadata @{status='active'}
+$j = (ssh <host> 'cd ~/projects/invoice-approval-workflow && .venv/bin/invoice-n8n bootstrap-owner') -join '' | ConvertFrom-Json
+Set-Secret -Vault <vault> -Name invoice-workflow/N8N_OWNER_PASSWORD -Secret $j.owner_password
+Set-Secret -Vault <vault> -Name invoice-workflow/N8N_API_KEY -Secret $j.api_key
 ```
 
 - The owner is `owner@invoice-demo.local`, a placeholder address.
@@ -208,8 +249,15 @@ settings loader, which enforces 600 on `app.env`. It writes them to a 600 temp f
 | Invoice Sheets service account (`InvSheetsSvcAcc1`) | Google Service Account | client e-mail and private key |
 | Invoice webhook token (`InvWebhookToken1`) | Header Auth | `X-Webhook-Token`, generated into `~/.config/invoice-workflow/n8n-webhook-token` (600) |
 
-The sheet id, chat id and the bot token for `getUpdates` come from `n8n-runtime.vars`, which
-the unit loads as `EnvironmentFile`. The workflows reference them as `$env.*`.
+The sheet id, chat id, the bot token for `getUpdates`, the rule settings and
+`APPROVER_USER_IDS` come from `n8n-runtime.vars`, which the unit loads as `EnvironmentFile`.
+The workflows reference them as `$env.*`.
+
+**Execution data:** successful intake runs are not stored, because their data would hold the
+webhook's `X-Webhook-Token` header and the PDF; failed runs are (pruned after 7 days).
+`invoice-n8n live-run` reads timings back from stored executions, so for a measured run set
+the intake's "Save successful production executions" to Save, then turn it off again and
+delete those executions; the command refuses to run otherwise.
 
 ## Change and export
 
@@ -227,11 +275,16 @@ the unit loads as `EnvironmentFile`. The workflows reference them as `$env.*`.
   - credentials are referenced by id and name only;
   - no secret, e-mail, spreadsheet id or instance data is embedded;
   - the Code nodes are identical to `code/`;
-  - the validation constants match `config/known-vendors.json` and the code-first
-    thresholds.
-- **Code node tests:** [`tests/test_n8n_code_nodes.py`](../tests/test_n8n_code_nodes.py) runs
-  the Code nodes under Node.js with fake n8n globals. It covers the poller offset, decision
-  handling, validation, routing, schema and grounding. One test runs the n8n poller and the
+  - the known vendors and tax ids match `config/known-vendors.json`, the rule defaults match
+    the code-first defaults, and the instruction patterns match the Python list;
+  - every Sheets node but the ledger appends retries, the webhook answers after the claim,
+    and the poller saves its state only after the decision writes.
+- **Code node tests:** [`tests/test_n8n_code_nodes.py`](../tests/test_n8n_code_nodes.py) and
+  [`tests/test_n8n_claims_decisions_and_poll_commit.py`](../tests/test_n8n_claims_decisions_and_poll_commit.py)
+  run the Code nodes under Node.js with fake n8n globals. They cover the poller offset and its
+  commit after the writes, delivery and decision claims, decisions that follow the ledger,
+  the approver allowlist, env-driven rules, tax-id binding, instruction text, the escaped
+  fence, validation, routing, schema and grounding. One test runs the n8n poller and the
   code-first poller against one fake bot queue with Telegram's confirm rule, and checks that
   neither deletes a press of the other build.
 
@@ -259,20 +312,28 @@ dataset (seed 20261123) with `gpt-4.1-mini` through the guard.
 
 **Time:**
 - Per invoice, execution time was 9.9–15.3 s (median 12.6 s).
-- The LLM call took 2.5–7.6 s of that. Sheets calls took most of the rest, about 1–3 s each.
+- The LLM call took 2.5–7.6 s of that (median about 3.4 s). Sheets calls took most of the
+  rest, about 1–3 s each.
 
 **Cost:**
-- 6 LLM calls used 2,677 prompt and 1,503 completion tokens: **$0.0035** at list price.
-- The guard's own summary for the day went up by exactly these 6 calls and tokens.
+- 6 LLM calls used 2,677 prompt and 1,503 completion tokens: **$0.0035** at list price
+  (2026-11).
+- The guard's own summary for the day went up by these 6 calls and tokens, no more.
 
 **Results:**
-- Three approval cards are pending (Telegram messages 7, 8 and 9).
-- The ledger has three new `source=n8n` rows.
+- Three approval cards were sent (Telegram messages 7, 8 and 9) and later decided.
+- The ledger got three `source=n8n` rows from the auto-approved invoices.
+
+This run predates the claim steps and the commit-after-write poller. After those changes the
+workflows were re-imported and checked live with one TEST delivery (inv-007): 202 after the
+claim, auto-posted, the re-delivery a `duplicate` no-op, no token → 403; the TEST rows were
+deleted afterwards. The webhook answered after 22 s, because it now waits for three more
+Sheets calls.
 
 ## Demo
 
-With `n8n-invoice.service` running, press **Approve** or **Reject** on any of the three n8n
-cards. These are the cards titled "Invoice n8n-… needs approval".
+With `n8n-invoice.service` running, press **Approve** or **Reject** on an n8n card (titled
+"Invoice n8n-… needs approval").
 - **Within about 20 s:** the button shows a toast, and the card text gains the outcome and
   loses its buttons.
 - **Approve:** the `ledger` tab gets a `posted` row with `decided_by=telegram:<user>` and
@@ -280,7 +341,9 @@ cards. These are the cards titled "Invoice n8n-… needs approval".
 - **Reject:** the row is `rejected` instead.
 - **Every decision:** `n8n_processed` records the decision.
 - **A second press:** it is answered "Already decided".
+- **A press from a user outside `APPROVER_USER_IDS`:** it is answered "Not an approver for this
+  workflow.", and the card stays open.
 
-The code-first cards ("Invoice #2" and "#3") still belong to the code-first build. Start
-`invoice-workflow serve` (or `poll-approvals`) in the clone first, then press: a press made
-while no code-first poller runs expires at Telegram after about 150 s.
+Code-first cards ("Invoice #…") belong to the code-first build. Start `invoice-workflow serve`
+(or `poll-approvals`) in the clone first, then press: a press made while no code-first poller
+runs expires after about 150 s (per the Bot API server source, not measured).

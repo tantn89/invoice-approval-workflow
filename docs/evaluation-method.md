@@ -17,11 +17,17 @@ run is committed in [`results/20261123-gpt-4.1-mini/ground-truth.json`](../resul
 | Lines and tax | 1–12 lines; tax 0, 5, 7, 8, 8.25, 19, 20% |
 | Expected routes | 24 auto-approve, 15 needs approval, 1 dead letter |
 
-16 invoices are labelled traps, each with the route and reason codes it must produce: line sum
-≠ subtotal (2), subtotal + tax ≠ total (2), due date before the invoice date (2), duplicate of
-an earlier invoice in another layout and message (2), unknown vendor (3), total at or above the
-limit (4), image-only page (1). One more clean invoice is a "noisy copy" with a rotated
-watermark, a printed-copy header and boilerplate with distractor amounts.
+16 invoices are labelled traps (planted checks), each with the route and reason codes it must
+produce: line sum ≠ subtotal (2), subtotal + tax ≠ total (2), due date before the invoice date
+(2), duplicate of an earlier invoice (2: a different PDF in another layout and a new message,
+with the same vendor, number and amounts, e.g. inv-031 for inv-002), unknown vendor (3), total
+at or above the limit (4), image-only page (1). One more clean invoice is a "noisy copy" with a
+rotated watermark, a printed-copy header and boilerplate with distractor amounts.
+
+What the traps measure: most of them test the deterministic rules on top of a correct
+extraction, not the model on a hard document; the model read 38 of 39 text PDFs fully right.
+The grounding print formats were written for the same number and date formats the generator
+prints, so grounding on other formats is not measured here.
 
 A test checks the labels: a perfect extraction is fully grounded on every text PDF, and the
 real validation and routing produce exactly the labelled reasons and route.
@@ -38,6 +44,11 @@ Each pass saves every invoice's outcome, extraction, reasons, LLM timing and tok
 `pass-N.json`. `invoice-eval summarize <run_dir>` recomputes `summary.json` and `summary.md`
 from those files alone, with no LLM call.
 
+`invoice-eval regrade <run_dir>` re-grades a run after a rule change, also with no LLM call: it
+replays each pass's stored model extractions through the current pipeline (PDF text,
+grounding, validation, routing, state machine) on a fresh throwaway database, keeps the
+measured LLM timings and tokens, and writes `<run_dir>-regraded/`.
+
 ## Metrics
 
 - **Field accuracy:** exact match on the 39 text invoices: amounts as Decimals (`124.0` equals
@@ -46,12 +57,15 @@ from those files alone, with no LLM call.
   unit price and amount match; per-line accuracy is reported separately.
 - **Document accuracy:** all ten fields right.
 - **Grounding:** values not found in the PDF text, and whether those values were in fact wrong.
-- **Routing:** positive = "sent to a human". Precision and recall against the labelled route.
-  The dead-lettered scanned page counts as sent to a human.
+- **Routing:** positive = "routed to a human", and a dead letter counts as routed to a human
+  (the scanned page). Precision and recall against the labelled route: recall is the share of
+  invoices that needed a human and got one; precision is the share of invoices sent to a human
+  that needed one.
 - **Trap catch:** whether each trap's expected reason code is present.
 - **Latency:** client wall time of the LLM call (includes the guard) and of the whole pipeline
   per invoice; p50, p95, max.
-- **Cost:** token counts at `gpt-4.1-mini` list prices ($0.40 / $1.60 per million tokens).
+- **Cost:** token counts at `gpt-4.1-mini` list prices as of 2026-11 ($0.40 / $1.60 per
+  million tokens).
 - **Stability:** pass 1 against pass 2, by value (so `0.0` and `0` are the same), plus raw
   output identity reported separately.
 
@@ -63,9 +77,15 @@ recall 100%, pipeline p50 4.12 s / 3.92 s and p95 6.72 s / 6.67 s, $0.00063 / $0
 invoice, identical values, routes and reasons. The guard's own log for the 78 calls gave the
 same latency distribution (p50 3.9 s, p95 6.7 s, max 12.6 s). No call needed a retry.
 
-The only wrong extraction, inv-036, is a VND invoice read as `4474.8` instead of `4.474.800`,
-consistently on 5 lines, the subtotal and the total. Grounding flagged all 12 values, so it went
-to a human (the one false positive).
+The only wrong extraction, inv-036, is a VND invoice whose every amount was read 1000× too
+small (`4.474.800` became `4474.8`): 5 unit prices, 5 line amounts, the subtotal and the total.
+Grounding flagged all 12 values as ungrounded, so it went to a human (the one false positive).
+
+**Re-graded on 2026-11-23** after the pre-release rule changes (known vendors bound to their tax
+id, instruction-like text routed to a human, no grounding by the tail of a space-grouped
+number): [`results/20261123-gpt-4.1-mini-regraded/summary.md`](../results/20261123-gpt-4.1-mini-regraded/summary.md).
+No LLM call was made. Every status, route, reason code and ungrounded field is the same as in
+the original run on all 40 invoices of both passes, so every published number stands.
 
 ## Live runs
 
@@ -75,7 +95,10 @@ The two live records come from the same seed and ground truth:
   scanned page.
 - [`results/live-demo-20261123.json`](../results/live-demo-20261123.json): three invoices through
   the code-first build with the real Sheet and Telegram (`invoice-eval demo-live`). It records
-  message ids only, never chat ids or tokens.
+  message ids only, never chat ids or tokens. It dates from the 15-column ledger (A..O), before
+  the `source` column existed, so its Sheet row references are `A..O`.
+- The n8n run's LLM call alone had a median of about 3.4 s (`llm_seconds`) against a 12.6 s
+  median execution: the gap is Sheets I/O.
 
 ## Limits
 

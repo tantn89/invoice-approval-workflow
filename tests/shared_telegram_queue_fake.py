@@ -1,7 +1,8 @@
 """One Telegram update queue shared by every poller of a bot, with the Bot API rules:
 
 - `getUpdates` with offset N deletes (confirms) every update below N, for all pollers;
-- an unconfirmed callback_query expires `ttl` seconds after the press (150 s on the server).
+- an unconfirmed callback_query expires `ttl` seconds after the press (150 s per the Bot API
+  server source).
 """
 
 from __future__ import annotations

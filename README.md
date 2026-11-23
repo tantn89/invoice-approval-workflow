@@ -8,18 +8,23 @@ human only when needed, without ever double-posting to the ledger?**
 > reproducible from this repository.
 
 The same workflow is built twice and both builds run for real against the same Google Sheet
-ledger, the same Telegram approval bot and the same LLM proxy:
-- **Code-first:** a Python package (FastAPI webhook, SQLite state machine, 136 tests).
+ledger, the same Telegram approval bot and the same LLM proxy. They are alternatives, not meant
+to take the same inbox at once (see [Limitations](#limitations)).
+- **Code-first:** a Python package (FastAPI webhook, SQLite state machine).
 - **n8n:** four workflows from native n8n nodes on a self-hosted, loopback-only n8n 2.48.8
   ([`n8n/README.md`](n8n/README.md)).
+
+The repository has 178 tests: 128 for the Python build and 50 for the n8n build (its Code
+nodes run under Node.js, plus contract tests on the exported workflows).
 
 | What was checked | Result | Evidence |
 |---|---|---|
 | Documents with every field right (39 text PDFs, 2 passes) | **97.4%** (38/39) in both passes | [`results/20261123-gpt-4.1-mini/summary.md`](results/20261123-gpt-4.1-mini/summary.md) |
-| Labelled traps caught (wrong totals, duplicates, unknown vendor, scanned page, ...) | **16/16** in both passes | same |
-| "Needs a human" routing: precision / recall | **94.1% / 100%**: no bad invoice auto-approved, 1 good one sent to a human | same |
-| Time per invoice, p50 / p95 (code-first) | 4.12 / 6.72 s (pass 1), 3.92 / 6.67 s (pass 2) | same |
-| LLM cost per invoice (`gpt-4.1-mini`, list price) | **≈ $0.0006** ($0.00063 / $0.00064) | same |
+| Planted checks caught (wrong totals, duplicates, unknown vendor, scanned page, ...) | **16/16** in both passes | same |
+| Routing to a human (positive = sent to a human, dead letter included): precision / recall | **94.1% / 100%**: every invoice that needed a human got one; 1 correct invoice was also sent | same |
+| Same model outputs re-graded offline with the current rules (tax-id binding, instruction text, space grouping) | identical on all 40 invoices in both passes, no LLM call | [`results/20261123-gpt-4.1-mini-regraded/summary.md`](results/20261123-gpt-4.1-mini-regraded/summary.md) |
+| Time per invoice, p50 / p95 (code-first) | 4.12 / 6.72 s (pass 1), 3.92 / 6.67 s (pass 2) | [`summary.md`](results/20261123-gpt-4.1-mini/summary.md) |
+| LLM cost per invoice (`gpt-4.1-mini`, list price as of 2026-11) | **≈ $0.0006** ($0.00063 / $0.00064) | same |
 | Run-to-run stability | identical values, routes and reasons on all 40 invoices | same |
 | n8n build, live run with the real Sheet and Telegram | **6/6** routes, reasons and documents right; re-delivery a no-op; scanned PDF dead-lettered | [`results/n8n-live-20261123.json`](results/n8n-live-20261123.json) |
 | Code-first build, live run with the real Sheet and Telegram | 1 auto-posted, 1 over the limit and 1 duplicate sent for approval | [`results/live-demo-20261123.json`](results/live-demo-20261123.json) |
@@ -37,7 +42,8 @@ demo and hard to trust:
 - An approval button pressed while the service was down must not be lost or applied twice.
 
 The goal: clean small invoices are posted with no human; anything large, unusual or failing a
-check goes to a human with the reason; and the ledger gets exactly one row per invoice.
+check goes to a human with the reason; and the ledger gets at most one row per idempotency
+key, verified by lookup before every append attempt.
 
 ## Architecture
 
@@ -53,12 +59,12 @@ flowchart TB
     end
     subgraph N8[n8n build: 4 workflows, native nodes]
         N1[Extract From File, LLM call,<br/>Code nodes: same checks]
-        N2[(n8n_processed tab,<br/>execution history)]
+        N2[(n8n_processed and<br/>n8n_claims tabs)]
         N1 --- N2
     end
     subgraph SH[Shared by both builds]
         G[llm-api-guard<br/>loopback allowlist proxy]
-        S[(Google Sheet ledger<br/>one row per invoice,<br/>source = code-first or n8n)]
+        S[(Google Sheet ledger<br/>at most one row per key,<br/>source = code-first or n8n)]
         T[One Telegram bot<br/>Approve or Reject cards]
     end
     CF --> G
@@ -79,7 +85,9 @@ flowchart TB
   loopback allowlisting proxy (not published here). It injects the real provider key and allows
   one model on one endpoint, with no tools.
 - **No public exposure:** the webhook, n8n and the guard all listen on 127.0.0.1. Approvals are
-  polled from Telegram, not received by webhook.
+  polled from Telegram, not received by webhook. Loopback is not treated as a boundary on its
+  own: `serve` refuses to start without `WEBHOOK_TOKEN`, every endpoint but `/healthz` needs it,
+  and a foreign `Host` header is refused (DNS rebinding).
 
 More detail: [docs/architecture.md](docs/architecture.md).
 
@@ -94,7 +102,7 @@ stateDiagram-v2
     validated --> awaiting_approval: any reason
     awaiting_approval --> approved: Approve
     awaiting_approval --> rejected: Reject (ledger row, status rejected)
-    approved --> posted: ledger row, exactly once
+    approved --> posted: ledger row, looked up first
     received --> failed: transient error
     extracted --> failed: transient error
     approved --> failed: ledger outage
@@ -107,18 +115,22 @@ stateDiagram-v2
 
 1. **Intake:** the idempotency key is sha256(message id + PDF hash). A re-delivered message is
    recorded as `duplicate_delivery_ignored` and costs no LLM call.
-2. **Extraction:** the PDF text, fenced as untrusted data, goes to the model in JSON mode. The
-   reply must fit a strict schema (no extra keys, ISO currency, decimal money).
+2. **Extraction:** the PDF text, fenced as untrusted data (fence tags inside it are escaped),
+   goes to the model in JSON mode. The reply must fit a strict schema (no extra keys, ISO
+   currency, decimal money).
 3. **Grounding:** every extracted value must appear in the PDF text in a usual print format
-   (`1,234.50`, `1.234,50`, `1.234.000`, many date styles). An invented or misread value is
-   flagged `value_not_in_pdf`.
+   (`1,234.50`, `1.234,50`, `1.234.000`, `1 234,50` with a no-break space, many date styles).
+   An invented or misread value is flagged `value_not_in_pdf`.
 4. **Rules:** quantity × price per line, lines add up to the subtotal, subtotal + tax = total
    (0.02 tolerance), due date not before the invoice date, same vendor + number not already in
-   the ledger, vendor on the known list.
+   the ledger, vendor on the known list *with its own tax id* (`vendor_tax_id_mismatch`
+   otherwise), and no instruction-like text in the PDF (`instructions_in_document`).
 5. **Routing:** auto-approve only with no issue and a total under the per-currency limit
-   (1000, or VND 25,000,000). Otherwise a Telegram card lists every reason.
-6. **Ledger:** one row per decided invoice, `posted` or `rejected`, with who decided and which
-   build wrote it. Every step adds an audit row in the same transaction as the status change.
+   (1000, or VND 25,000,000). Otherwise `awaiting_approval` is committed first, and then a
+   Telegram card lists every reason.
+6. **Ledger:** at most one row per idempotency key, `posted` or `rejected`, with who decided
+   and which build wrote it; the key is looked up before every append attempt, retries
+   included. Every step adds an audit row in the same transaction as the status change.
 
 ![Approval cards in Telegram, decided from both builds](docs/media/telegram-approval.png)
 
@@ -141,8 +153,8 @@ and approver, so the live Sheet was not touched. Method: [docs/evaluation-method
 | Document-level all fields correct (39 text PDFs) | 97.4% (38/39) | 97.4% (38/39) |
 | Field accuracy: vendor, tax id, number, dates, currency, tax | 100% | 100% |
 | Field accuracy: subtotal, total, line items | 97.4% | 97.4% |
-| Traps caught (expected reason present) | 16/16 | 16/16 |
-| Routed to a human: precision / recall | 94.1% / 100% | 94.1% / 100% |
+| Planted checks caught (expected reason present) | 16/16 | 16/16 |
+| Routed to a human (dead letter included): precision / recall | 94.1% / 100% | 94.1% / 100% |
 | Auto-approved / to a human | 57.5% / 42.5% | 57.5% / 42.5% |
 | Pipeline time per invoice, p50 / p95 (s) | 4.12 / 6.72 | 3.92 / 6.67 |
 | Tokens per invoice (mean) / cost per invoice | 743 / $0.00063 | 747 / $0.00064 |
@@ -157,13 +169,25 @@ and approver, so the live Sheet was not touched. Method: [docs/evaluation-method
 | total at or above the limit | 4 | 4/4 |
 | image-only "scanned" page | 1 | 1/1, dead-lettered (no text layer) |
 
+**How the routing numbers are counted.** A positive is an invoice routed to a human, and the
+dead-lettered scanned page counts as one. Recall 100% means every invoice that needed a human
+got one; precision 94.1% means 16 of the 17 invoices sent to a human needed it.
+
 **The one miss, and why it did no harm.** inv-036 is a VND invoice whose amounts are printed
-`4.474.800`, with dots as thousands separators. The model returned `4474.8`, on all five lines,
-the subtotal and the total, in both passes. The sums still agreed with each other, so the
-arithmetic rules alone would have auto-approved a wrong amount. Grounding did not find any of
-those 12 values in the PDF text, flagged them `value_not_in_pdf`, and the invoice went to a
-human. It is the single false positive in the routing numbers, and the reason grounding exists.
-The prompt was left unchanged so the baseline stays honest ([roadmap](#roadmap)).
+with dots as thousands separators. The model read every amount 1000× too small (`4.474.800`
+became `4474.8`): all five unit prices, all five line amounts, the subtotal and the total, in
+both passes. The sums still agreed with each other, so the arithmetic rules alone would have
+auto-approved a wrong amount. Grounding found none of those 12 values in the PDF text, flagged
+them `value_not_in_pdf`, and the invoice went to a human. It is the single false positive in
+the routing numbers, and the reason grounding exists. The prompt was left unchanged so the
+baseline stays honest ([roadmap](#roadmap)).
+
+**Re-graded after the pre-release fixes.** The known-vendor check now binds the name to the
+tax id, instruction-like PDF text routes to a human, and a space-grouped amount can no longer
+be grounded by its tail. `invoice-eval regrade` replayed both passes' stored model outputs
+through the current pipeline with no LLM call: every status, route, reason code and
+ungrounded field is unchanged on all 40 invoices
+([`results/20261123-gpt-4.1-mini-regraded/`](results/20261123-gpt-4.1-mini-regraded/summary.md)).
 
 ### n8n build, live (6 invoices, real Sheet and Telegram)
 
@@ -178,15 +202,30 @@ The prompt was left unchanged so the baseline stays honest ([roadmap](#roadmap))
 | inv-005 again | same message re-delivered | no-op ✓ | – | 1.2 |
 | inv-001 | scanned page | dead_letter ✓ | – | 3.6 |
 
-6 LLM calls, 2,677 prompt and 1,503 completion tokens: $0.0035 at list price. The three cards
-were then decided in Telegram (approve, reject, reject) and each produced one ledger row.
+6 LLM calls, 2,677 prompt and 1,503 completion tokens: $0.0035 at list price (2026-11). The
+three cards were then decided in Telegram (approve, reject, reject) and each produced one
+ledger row. The LLM call alone had a median of about 3.4 s (`llm_seconds`); the rest of the
+12.6 s median was Sheets I/O.
+
+After the pre-release fixes the rebuilt workflows were re-imported (the poller's saved offset
+kept) and checked live with one TEST delivery of inv-007: answered 202 once the claim was
+recorded, auto-posted (`decided_by=auto`, `source=n8n`), the re-delivery answered `duplicate`
+and wrote nothing, and a request without the token got 403. The TEST rows were then deleted.
 
 ### Code-first build, live
 
 `invoice-eval demo-live` sent three invoices through the real Sheet and Telegram: inv-002 was
-auto-posted, inv-034 (USD 2285.82) went for approval as over the limit, and inv-031, a re-send
-of inv-002 under a new message id, went for approval as a possible duplicate of invoice #1.
-They were later approved and rejected from Telegram (rows 9 and 10 below).
+auto-posted; inv-034 (USD 2285.82) went for approval as over the limit; and inv-031, a
+different PDF (another layout, new message id) with inv-002's vendor, number and amounts, went
+for approval as a possible duplicate of invoice #1. They were later approved and rejected from
+Telegram (rows 9 and 10 below). The record
+[`results/live-demo-20261123.json`](results/live-demo-20261123.json) dates from the 15-column
+ledger (A..O, before the `source` column was added), so its row references are `A..O`.
+
+After the fixes, `serve` was checked live on a throwaway database with the local ledger and
+approver and the real LLM: one TEST invoice (inv-013) was auto-posted in 6.1 s, its
+re-delivery was a no-op, and a missing token (401), a foreign `Host` (400), an oversized body
+(413) and `serve` without `WEBHOOK_TOKEN` (exit) were all refused.
 
 ![The shared ledger tab after both live runs](docs/media/sheet-ledger.png)
 
@@ -196,15 +235,17 @@ They were later approved and rejected from Telegram (rows 9 and 10 below).
 |---|---|
 | Duplicate delivery | UNIQUE idempotency key per message + PDF; a repeat is an audited no-op with no LLM call |
 | Crash mid-run | each step commits its status and audit row in one transaction; a restart resumes from the last committed status and never re-extracts |
-| Crash after the ledger write | the key is looked up in the ledger before every append, so a retry finds the row and writes nothing |
+| Write that committed, then failed | the key is looked up in the ledger inside every append attempt, retries included, so a Sheets append that committed before a timeout or a 5xx is found, not written twice |
 | Flaky dependency | 3 tries per call with exponential backoff and jitter; then `failed`, retried after 1, 2, 4 min |
 | Poison input | permanent errors (no text layer, guard 4xx) and the 3rd failed run go to `dead_letter` with the reason |
-| Two workers | a 600 s lease per invoice; a dead worker's lease expires |
-| Approvals | only an invoice still `awaiting_approval` is decided; a second or late press is answered and ignored; presses are applied once even when both builds poll one bot |
+| Two workers | a fenced 600 s lease per invoice, renewed before every step; transitions commit only under the expected status and a still-valid lease, so a stalled worker that lost its lease commits nothing |
+| Approval card | sent only after `awaiting_approval` is committed, so a press always finds the invoice waiting; a failed send is retried by `resume` with backoff (a retried send can mean a second card, which is harmless) |
+| Approvals | only an invoice still `awaiting_approval` is decided; only `APPROVER_USER_IDS` may decide when set; a second or late press is answered and ignored; presses are applied once even when both builds poll one bot |
 
-The n8n build ports the same rules to its own primitives (a Sheet tab for idempotency, an Error
-Trigger workflow for dead letters) and documents where it is weaker. Both designs, with their
-tests: [docs/reliability-design.md](docs/reliability-design.md).
+The n8n build ports the same rules to its own primitives: append-only claim rows in an
+`n8n_claims` tab (the first fresh claim wins) for deliveries and decisions, the poller offset
+committed only after the writes, and an Error Trigger workflow for dead letters. Both designs,
+with their tests: [docs/reliability-design.md](docs/reliability-design.md).
 
 ## What went wrong in the live demo
 
@@ -215,10 +256,11 @@ was wrong.
   The two code-first cards were pressed in the same minute, but no code-first poller was
   running. When `poll-approvals --once` ran about 14 minutes later, Telegram's queue was empty.
 - **Why:** the design assumed Telegram keeps unconfirmed updates for 24 hours. That holds for
-  other update types, not button presses. The Bot API server queues a `callback_query` with a
-  150-second lifetime (`add_update(UpdateType::CallbackQuery, …, 150, …)` in
-  tdlib/telegram-bot-api `Client.cpp`). The n8n build's own presses, which nobody had confirmed,
-  vanished from the queue in the same way, and every other consumer was ruled out.
+  other update types, not button presses. Per the Bot API server source (not measured here),
+  a `callback_query` is queued with a 150-second lifetime
+  (`add_update(UpdateType::CallbackQuery, …, 150, …)` in tdlib/telegram-bot-api `Client.cpp`).
+  The n8n build's own presses, which nobody had confirmed, vanished from the queue in the same
+  way, and every other consumer was ruled out.
 - **A second bug found on the way:** a running code-first poller would have advanced its
   offset past n8n presses it left unanswered, which deletes them for the n8n poller. It had not
   bitten yet only because no code-first poller was running.
@@ -237,13 +279,13 @@ was wrong.
 
 | | Code-first (Python) | n8n |
 |---|---|---|
-| Time per invoice | ≈ 4 s (p50 4.12 / 3.92 s), almost all of it the LLM call | 12.6 s median (9.9–15.3 s) |
-| Why | SQLite state; non-LLM work is about 10–20 ms. Measured with the local ledger: with Sheets it adds a lookup and an append (not measured for this build) | five Sheets calls of about 1.1–2.7 s each (deliveries, claim, ledger, append, outcome), plus about 0.9 s for a Telegram card, around a 2.5–7.6 s LLM call |
-| State and exactly-once | SQLite transactions, UNIQUE keys, leases | a Sheet tab checked before the claim; a near-simultaneous re-delivery can race; overlapping poller runs are not locked |
-| Retries | per call, then whole-run backoff, then dead letter | per node (3 tries); then the execution fails into the error workflow; re-send to retry |
-| Tests | 136 pytest tests, mypy --strict, ruff | export contract tests, plus the Code nodes run under Node.js in pytest |
+| Time per invoice | ≈ 4 s (p50 4.12 / 3.92 s), almost all of it the LLM call | 12.6 s median (9.9–15.3 s) in the measured run; LLM call alone ≈ 3.4 s median |
+| Why | SQLite state; non-LLM work is about 10–20 ms. Measured with the local ledger: with Sheets it adds a lookup and an append (not measured for this build) | Sheets calls of about 1.1–2.7 s each, plus about 0.9 s for a Telegram card, around a 2.5–7.6 s LLM call. The claim steps added since then mean three more Sheets calls before the webhook answers (22 s in the post-fix check), so the time is not re-measured here |
+| State and duplicates | SQLite transactions, UNIQUE keys, fenced leases | the `n8n_processed` tab plus append-only claim rows in `n8n_claims`: the first fresh claim per delivery or decision wins |
+| Retries | per call, then whole-run backoff, then dead letter | per node (3 tries; Sheets reads and updates too, ledger appends not); then the execution fails into the error workflow; re-send to retry |
+| Tests | 128 pytest tests, mypy --strict, ruff | 50: the Code nodes run under Node.js in pytest, plus export contract tests |
 | Who can change it | a Python developer, through code review | an ops or finance person, on the canvas |
-| Pick it when | volume, strict exactly-once, complex validation, CI | the team already runs n8n, wants to see and edit the flow, and connects many SaaS tools |
+| Pick it when | volume, strict duplicate control, complex validation, CI | the team already runs n8n, wants to see and edit the flow, and connects many SaaS tools |
 
 ![The n8n intake workflow](docs/media/n8n-canvas.png)
 
@@ -258,6 +300,7 @@ pip install -e ".[dev]"
 pytest                                            # full flow on fakes: idempotency, crashes, retries, approvals
 invoice-eval generate --out dataset               # the 40 seeded PDFs + ground truth (byte-identical on any OS)
 invoice-eval summarize results/20261123-gpt-4.1-mini   # recompute every evaluation number offline
+invoice-eval regrade results/20261123-gpt-4.1-mini     # re-grade the stored outputs with today's rules
 ```
 
 The n8n Code node tests run when `node` is on the PATH and are skipped otherwise. A live run
@@ -269,6 +312,21 @@ optionally a Telegram bot and a Sheet; see [Configuration](#configuration).
 - **Synthetic data:** 40 generated invoices with fictitious vendors. Real invoices bring scans,
   stamps, handwriting and layouts the generator does not make. The scanned page is
   dead-lettered, because there is no OCR.
+- **What the traps test:** most planted checks test the deterministic rules given a correct
+  extraction (the model read 38 of 39 text PDFs fully right), not how the model copes with a
+  hard document. The grounding formats were written for the same number and date formats the
+  generator prints, so grounding on other real-world formats is unmeasured.
+- **Prompt injection is reduced, not solved.** A PDF can carry text a reviewer does not see.
+  The defences: the text is fenced as data with fence tags escaped, the model is told to ignore
+  instructions in it, every value must be grounded in the text, the sums must agree, a known
+  vendor name must come with its own tax id, instruction-like phrasing routes to a human, and
+  the auto-approve limit caps what a clean-looking invoice can post. Residual risk: an invoice
+  that spoofs a known vendor *and* its (public) tax id, carries a smaller self-consistent set of
+  figures, and steers the model without recognisable instruction wording could still be
+  auto-posted below the limit. A test covers the case with instruction text.
+- **The two builds are alternatives.** Each sees the shared ledger rows but only its own
+  in-flight state, so near-simultaneous copies of one invoice sent to both builds could both
+  post. Run one build per inbox.
 - **One model:** every number is for `gpt-4.1-mini` through one proxy. No other model was run.
 - **Small live runs:** the n8n live run is 6 invoices plus 2 plumbing checks; the code-first
   live run is 3. The accuracy numbers come from the 40-invoice evaluation of the code-first
@@ -276,9 +334,13 @@ optionally a Telegram bot and a Sheet; see [Configuration](#configuration).
 - **The time comparison is not like for like:** the code-first 4 s used the local SQLite
   ledger, the n8n 12.6 s used Google Sheets.
 - **n8n is loopback-only and polls:** a decision lands up to 20 s after the press, and one
-  `getUpdates` call returns at most 100 updates.
-- **The 150 s press lifetime** is read from the Bot API server source, not measured.
-- **Costs** are at list prices from token counts.
+  `getUpdates` call returns at most 100 updates. A press that loses its claim to an
+  overlapping poll run waits for the next tick.
+- **The 150 s press lifetime** comes from the Bot API server source, not a measurement.
+- **Telegram quiet weeks:** after a week without updates Telegram may number new updates below
+  the saved offset. Both pollers take the ids getUpdates returns, lower ones included; if the
+  server stopped returning them, the saved offset would have to be reset by hand.
+- **Costs** are at `gpt-4.1-mini` list prices as of 2026-11, from token counts.
 - **`DECIDED_BY_LABEL`** (a fixed display name instead of the Telegram username) is implemented
   in the code-first build only; the screenshots were masked after capture.
 
@@ -288,9 +350,8 @@ optionally a Telegram bot and a Sheet; see [Configuration](#configuration).
 2. A prompt hint for dot-grouped amounts (inv-036), measured against this baseline.
 3. A second model through the same evaluation.
 4. An IMAP adapter next to the webhook and folder intake.
-5. For n8n: a public HTTPS endpoint so the Telegram Trigger can replace polling, a lock on
-   overlapping poller runs, moving processed files out of the inbox, and the display-name
-   option.
+5. For n8n: a public HTTPS endpoint so the Telegram Trigger can replace polling, moving
+   processed files out of the inbox, pruning old claim rows, and the display-name option.
 6. An "edit amount" button on the approval card.
 
 ---
@@ -300,7 +361,7 @@ optionally a Telegram bot and a Sheet; see [Configuration](#configuration).
 ### Commands
 
 ```bash
-invoice-workflow serve                  # 127.0.0.1:8765, webhook + background workers
+invoice-workflow serve                  # 127.0.0.1:8765, webhook + background workers (needs WEBHOOK_TOKEN)
 invoice-workflow watch-folder inbox/    # folder-watch intake
 invoice-workflow resume                 # re-run runnable / due failed invoices
 invoice-workflow poll-approvals         # apply Telegram button presses (also part of serve)
@@ -309,12 +370,14 @@ invoice-workflow decide 12 approve      # manual decision (fake approver mode)
 invoice-workflow show 12                # status + audit trail
 invoice-workflow check-adapters         # live TEST check of Sheets and Telegram
 invoice-eval run --passes 2 --run-id NAME   # evaluation through the real guard (needs a token)
+invoice-eval regrade results/RUN        # re-grade a run's stored outputs with the current rules (no LLM)
 invoice-eval demo-live                  # 3 invoices through the real Sheet + Telegram
 pytest && ruff check . && mypy
 ```
 
 `POST /webhooks/email` takes
 `{"message_id", "from", "subject", "attachments": [{"filename", "content_type", "content_base64"}]}`.
+It and `GET /invoices/{id}` need the `X-Webhook-Token` header; `/healthz` does not.
 
 ### Configuration
 
@@ -328,16 +391,21 @@ That file must be chmod 600; set `INVOICE_WORKFLOW_ENV_FILE` to use another path
 | `LLM_MODEL` | `gpt-4.1-mini` | extraction model |
 | `AUTO_APPROVE_THRESHOLD` | `1000` | clean invoices strictly below this total are auto-approved |
 | `AUTO_APPROVE_THRESHOLDS` | `VND=25000000` | per-currency overrides, e.g. `VND=25000000,JPY=150000` |
+| `AMOUNT_TOLERANCE`, `MAX_INVOICE_AGE_DAYS` | `0.02`, `365` | sum tolerance and the oldest accepted invoice date |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | unset | approver; without them a local queue approver is used |
+| `APPROVER_USER_IDS` | unset | comma-separated Telegram user ids (`from.id`) allowed to decide; unset allows any member of the chat, which is only safe for a private chat with the bot |
 | `DECIDED_BY_LABEL` | unset | write `telegram:<label>` instead of the approver's Telegram username |
 | `GOOGLE_SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_FILE` | unset | ledger; without them a local SQLite ledger is used |
-| `WEBHOOK_TOKEN` | unset | required `X-Webhook-Token` header when set |
+| `WEBHOOK_TOKEN` | unset | `X-Webhook-Token` for every endpoint but `/healthz`; `serve` refuses to start without it |
+| `MAX_REQUEST_BYTES` | `20000000` | request body cap, checked before the JSON is parsed |
+| `ALLOWED_HOSTS` | `127.0.0.1,localhost` | `Host` header values the API answers to |
 | `INVOICE_DB_PATH` | `state/invoices.db` | SQLite state |
 | `KNOWN_VENDORS_FILE` | `config/known-vendors.json` | known-vendor list |
 
 ### Ledger
 
-One row per decided invoice in the `ledger` tab, columns A..P: `posted_at, idempotency_key,
+At most one row per idempotency key (one per decided invoice) in the `ledger` tab, columns
+A..P: `posted_at, idempotency_key,
 invoice_id, vendor_name, vendor_tax_id, invoice_number, invoice_date, due_date, currency,
 subtotal, tax, total, decided_by, line_count, status, source`.
 
@@ -354,8 +422,12 @@ subtotal, tax, total, decided_by, line_count, status, source`.
 - **Run the poller while approvers press:** keep `serve` (or `poll-approvals` without `--once`)
   running while cards are pending. Both retry after a transient error, including the HTTP 409
   Telegram returns when another `getUpdates` call overlaps. A press made while no poller ran
-  is lost after about 150 s; `resend-approval <id>` sends a fresh card. A decision is applied
-  once, whichever card it comes from.
+  is lost after about 150 s (per the Bot API server source, not measured);
+  `resend-approval <id>` sends a fresh card. A decision is applied once, whichever card it
+  comes from.
+- **Who may decide:** set `APPROVER_USER_IDS` for any chat other than a private one with the
+  bot. A press from anyone else is answered "Not an approver for this workflow." and ignored,
+  in both builds.
 - **Shared with the n8n build:** n8n cards carry the `n8n:` prefix; code-first owns every other
   press. Each poller moves its offset only over a contiguous run of its own updates and
   remembers applied presses behind the other build's by `update_id`.
@@ -369,7 +441,7 @@ subtotal, tax, total, decided_by, line_count, status, source`.
 | `src/invoice_workflow/datagen/`, `evaluation/` | the seeded dataset generator and the evaluation runner |
 | `src/invoice_workflow/n8n_support/` | the n8n workflow builder and setup CLI (`invoice-n8n`) |
 | `n8n/` | the exported n8n workflows, their Code node sources and the deployment files |
-| `results/` | evaluation passes and summary, the two live-run records |
+| `results/` | evaluation passes and summary, their offline re-grade, the two live-run records |
 | `samples/` | six of the generated PDFs (scanned, letter, table, German, VND, noisy) |
 | `docs/` | [architecture](docs/architecture.md), [reliability design](docs/reliability-design.md), [evaluation method](docs/evaluation-method.md), media |
 | `scripts/mask-demo-screenshots.py` | masks the reviewer's name in the demo screenshots |
