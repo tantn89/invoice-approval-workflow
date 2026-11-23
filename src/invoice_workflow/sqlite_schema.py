@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     decided_by         TEXT,
     ledger_ref         TEXT,
     lease_until        TEXT,
+    lease_token        TEXT,
     next_attempt_at    TEXT,
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL
@@ -70,4 +71,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
     if str(db_path) != ":memory:":
         conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(DDL)
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(invoices)")}
+    if "lease_token" not in columns:  # databases created before leases were fenced
+        conn.execute("ALTER TABLE invoices ADD COLUMN lease_token TEXT")
     return conn

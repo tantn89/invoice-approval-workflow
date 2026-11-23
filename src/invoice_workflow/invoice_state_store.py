@@ -2,12 +2,18 @@
 
 Every status change and its audit entry are written in one transaction, so a crash leaves
 the invoice in its last committed status and the pipeline resumes from there.
+
+Leases are fenced: `claim` returns a random token, and a transition or field update made
+under a lease commits only while that token still holds an unexpired lease. A worker that
+stalled past its lease (and lost the invoice to another worker) therefore commits nothing,
+and its late `release` leaves the new owner's lease alone.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -19,7 +25,7 @@ from .invoice_record import Clock, InvoiceRecord, idempotency_key, utc_now
 from .invoice_state_machine import RUNNABLE, Status, check_transition
 from .sqlite_schema import connect
 
-__all__ = ["Clock", "InvoiceRecord", "InvoiceStateStore", "StaleStatus", "utc_now"]
+__all__ = ["Clock", "InvoiceRecord", "InvoiceStateStore", "LeaseLost", "StaleStatus", "utc_now"]
 
 UPDATABLE = frozenset({
     "retry_from", "failed_runs", "last_error", "dead_letter_reason", "pdf_text",
@@ -94,20 +100,36 @@ class InvoiceStateStore:
             raise KeyError(f"document for invoice {invoice_id} not found")
         return bytes(row["pdf"])
 
-    def transition(self, invoice_id: int, target: Status, actor: str,
-                   detail: dict[str, Any] | None = None, expect: Status | None = None,
-                   **fields: Any) -> InvoiceRecord:
-        """Move to `target` and audit it atomically. `expect` guards against races."""
+    def _guard(self, db: Any, invoice_id: int, expect: Status | None,
+               lease: str | None) -> Status:
+        """Current status, after checking `expect` and (when given) that `lease` still
+        holds an unexpired lease on the invoice."""
+        row = db.execute("SELECT status, lease_token, lease_until FROM invoices WHERE id = ?",
+                         (invoice_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"invoice {invoice_id} not found")
+        current = Status(row["status"])
+        if lease is not None and (row["lease_token"] != lease or row["lease_until"] is None
+                                  or row["lease_until"] < self._now()):
+            raise LeaseLost(invoice_id)
+        if expect is not None and current != expect:
+            raise StaleStatus(current, expect)
+        return current
+
+    @staticmethod
+    def _checked_fields(fields: dict[str, Any]) -> None:
         unknown = set(fields) - UPDATABLE
         if unknown:
             raise ValueError(f"not updatable: {sorted(unknown)}")
+
+    def transition(self, invoice_id: int, target: Status, actor: str,
+                   detail: dict[str, Any] | None = None, expect: Status | None = None,
+                   lease: str | None = None, **fields: Any) -> InvoiceRecord:
+        """Move to `target` and audit it atomically. `expect` guards against status races;
+        `lease` makes the change conditional on still holding that lease."""
+        self._checked_fields(fields)
         with self._tx() as db:
-            row = db.execute("SELECT status FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
-            if row is None:
-                raise KeyError(f"invoice {invoice_id} not found")
-            current = Status(row["status"])
-            if expect is not None and current != expect:
-                raise StaleStatus(current, expect)
+            current = self._guard(db, invoice_id, expect, lease)
             check_transition(current, target)
             cols = {**fields, "status": target, "updated_at": self._now()}
             sets = ", ".join(f"{c} = ?" for c in cols)
@@ -116,27 +138,56 @@ class InvoiceStateStore:
             self._audit(db, invoice_id, "transition", actor, current, target, detail or {})
         return self.get(invoice_id)
 
+    def update_fields(self, invoice_id: int, expect: Status, event: str, actor: str,
+                      detail: dict[str, Any], lease: str | None = None,
+                      **fields: Any) -> InvoiceRecord:
+        """Audited field update that keeps the status (`expect`), e.g. the approval card
+        reference written after the card went out."""
+        self._checked_fields(fields)
+        with self._tx() as db:
+            self._guard(db, invoice_id, expect, lease)
+            cols = {**fields, "updated_at": self._now()}
+            sets = ", ".join(f"{c} = ?" for c in cols)
+            db.execute(f"UPDATE invoices SET {sets} WHERE id = ?",  # noqa: S608 - cols allowlisted
+                       (*cols.values(), invoice_id))
+            self._audit(db, invoice_id, event, actor, expect, expect, detail)
+        return self.get(invoice_id)
+
     def record_event(self, invoice_id: int, event: str, actor: str,
                      detail: dict[str, Any]) -> None:
         """Audit a non-transition event (retry attempt, ignored callback, ...)."""
         with self._tx() as db:
             self._audit(db, invoice_id, event, actor, None, None, detail)
 
-    def claim(self, invoice_id: int, lease_seconds: int) -> bool:
-        """Take a time-bound lease so two workers never run the same invoice at once.
-        A crashed worker's lease simply expires."""
-        now = self._clock()
-        until = (now + timedelta(seconds=lease_seconds)).isoformat(timespec="seconds")
+    def _until(self, lease_seconds: int) -> str:
+        return (self._clock() + timedelta(seconds=lease_seconds)).isoformat(timespec="seconds")
+
+    def claim(self, invoice_id: int, lease_seconds: int) -> str | None:
+        """Take a time-bound lease so two workers never run the same invoice at once, and
+        return its token (None when another worker holds a live lease). A crashed worker's
+        lease simply expires."""
+        token = secrets.token_hex(16)
         with self._tx() as db:
             cur = db.execute(
-                "UPDATE invoices SET lease_until = ? WHERE id = ?"
+                "UPDATE invoices SET lease_until = ?, lease_token = ? WHERE id = ?"
                 " AND (lease_until IS NULL OR lease_until < ?)",
-                (until, invoice_id, now.isoformat(timespec="seconds")))
+                (self._until(lease_seconds), token, invoice_id, self._now()))
+            return token if cur.rowcount == 1 else None
+
+    def renew(self, invoice_id: int, token: str, lease_seconds: int) -> bool:
+        """Extend a lease that is still ours and unexpired; False when it was lost."""
+        with self._tx() as db:
+            cur = db.execute(
+                "UPDATE invoices SET lease_until = ? WHERE id = ? AND lease_token = ?"
+                " AND lease_until >= ?", (self._until(lease_seconds), invoice_id, token,
+                                          self._now()))
             return bool(cur.rowcount == 1)
 
-    def release(self, invoice_id: int) -> None:
+    def release(self, invoice_id: int, token: str) -> None:
+        """Drop our lease; a lease another worker took over in the meantime is kept."""
         with self._tx() as db:
-            db.execute("UPDATE invoices SET lease_until = NULL WHERE id = ?", (invoice_id,))
+            db.execute("UPDATE invoices SET lease_until = NULL, lease_token = NULL"
+                       " WHERE id = ? AND lease_token = ?", (invoice_id, token))
 
     def runnable_ids(self) -> list[int]:
         """Invoices the pipeline can advance now (lease free, retry time reached)."""
@@ -147,6 +198,18 @@ class InvoiceStateStore:
                 f"SELECT id FROM invoices WHERE (lease_until IS NULL OR lease_until < ?) AND"  # noqa: S608
                 f" (status IN ({marks}) OR (status = ? AND next_attempt_at <= ?)) ORDER BY id",
                 (now, *RUNNABLE, Status.FAILED, now)).fetchall()
+        return [r["id"] for r in rows]
+
+    def cards_to_send_ids(self) -> list[int]:
+        """Invoices committed as awaiting_approval whose card has not gone out yet (the send
+        failed, or the process stopped in between) and whose next attempt is due."""
+        now = self._now()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM invoices WHERE status = ? AND approval_ref IS NULL"
+                " AND (lease_until IS NULL OR lease_until < ?)"
+                " AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id",
+                (Status.AWAITING_APPROVAL, now, now)).fetchall()
         return [r["id"] for r in rows]
 
     def rejected_without_ledger_ids(self) -> list[int]:
@@ -223,3 +286,11 @@ class StaleStatus(RuntimeError):
     def __init__(self, current: Status, expected: Status) -> None:
         super().__init__(f"invoice is {current}, expected {expected}")
         self.current, self.expected = current, expected
+
+
+class LeaseLost(RuntimeError):
+    """The worker's lease expired or was taken over: it must commit nothing more."""
+
+    def __init__(self, invoice_id: int) -> None:
+        super().__init__(f"lease on invoice {invoice_id} was lost")
+        self.invoice_id = invoice_id
