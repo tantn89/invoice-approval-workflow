@@ -1,6 +1,9 @@
 # Secrets and credentials
 .env
 .env.*
+*.env
+app.env
+*.vars
 *.key
 *-sa.json
 google-sa*.json

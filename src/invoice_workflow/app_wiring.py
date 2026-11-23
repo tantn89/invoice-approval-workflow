@@ -45,7 +45,8 @@ def build_approver(settings: Settings, store: InvoiceStateStore) -> Approver:
     if settings.telegram_enabled:
         return TelegramApprover(settings.telegram_bot_token or "", settings.telegram_chat_id or "",
                                 store.get_kv, store.set_kv,
-                                actor_label=settings.decided_by_label)
+                                actor_label=settings.decided_by_label,
+                                allowed_user_ids=settings.approver_user_ids)
     return QueueApprover()
 
 

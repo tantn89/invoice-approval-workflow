@@ -1,7 +1,8 @@
 """Telegram approver: an inline Approve/Reject card plus long-polled callbacks (no webhook).
 
-Only button presses from the configured chat are accepted. The bot token is part of every
-request URL, so errors are reported by exception type only and httpx request logging is muted.
+Only button presses from the configured chat are accepted, and, when APPROVER_USER_IDS is
+set, only from those Telegram users (`from.id`). The bot token is part of every request URL,
+so errors are reported by exception type only and httpx request logging is muted.
 
 The bot is shared with the n8n build, and Telegram has one update queue per bot: a
 `getUpdates` call with offset N deletes every update below N for every poller. So each poller
@@ -9,9 +10,15 @@ owns a disjoint set of updates and its offset only advances over a contiguous ru
 it owns. Another poller's press stops the offset and is left for that poller; presses of ours
 behind it are remembered by `update_id`, so each is applied once.
 
-Telegram drops an unconfirmed callback_query about 150 s after the press, whether or not
-anyone polled it. A press is only applied if this poller (`serve`, or `poll-approvals`) runs
-within that window.
+An unconfirmed callback_query expires about 150 s after the press, whether or not anyone
+polled it (per the Bot API server source, `add_update(CallbackQuery, ..., 150, ...)` in
+tdlib/telegram-bot-api; not measured here). A press is only applied if this poller (`serve`,
+or `poll-approvals`) runs within that window.
+
+After a week without updates Telegram may number new updates below the saved offset. The
+offset follows whatever ids getUpdates returns (it can move down), so such updates are
+still applied; if the server stops returning them at all, delete the saved
+`telegram_update_offset` kv entry to poll from scratch.
 """
 
 from __future__ import annotations
@@ -37,7 +44,7 @@ OFFSET_KEY = f"{KEY_PREFIX}_update_offset"
 # Cards sent by the n8n build of this workflow (same bot) carry this callback prefix. Their
 # presses belong to the n8n poller, so this poller never confirms, answers or edits them.
 N8N_CALLBACK_PREFIX = "n8n:"
-CALLBACK_QUERY_TTL_SECONDS = 150  # Bot API server: an unconfirmed callback_query expires
+CALLBACK_QUERY_TTL_SECONDS = 150  # per the Bot API server source; not measured
 HANDLED_RETENTION_SECONDS = 3600  # far longer than any update we can be sent again
 FOREIGN_ONLY_BACKOFF_SECONDS = 2.0  # the queue head is another poller's press: do not spin
 
@@ -77,17 +84,21 @@ class TelegramApprover:
 
     A decision's actor is `telegram:<username>`; `actor_label` replaces the username with a
     fixed display name (for demos and screenshots, where the approver's handle must not show).
+    `allowed_user_ids` (Telegram `from.id` values) limits who may decide; empty allows any
+    member of the configured chat.
     """
 
     def __init__(self, token: str, chat_id: str, get_kv: KvGet, set_kv: KvSet,
                  transport: httpx.BaseTransport | None = None, *, key_prefix: str = KEY_PREFIX,
                  owns: Callable[[str], bool] = owned_by_code_first,
                  actor_label: str | None = None,
+                 allowed_user_ids: frozenset[str] = frozenset(),
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.time) -> None:
         self._base = f"{API}/bot{token}"
         self._chat_id = str(chat_id)
         self._actor_label = actor_label
+        self.allowed_user_ids = allowed_user_ids
         self._get_kv, self._set_kv = get_kv, set_kv
         self._offset_key = f"{key_prefix}_update_offset"
         self._handled_key = f"{key_prefix}_handled_updates"
@@ -188,6 +199,11 @@ class TelegramApprover:
             return False
         approve, invoice_id = parsed
         user = query.get("from") or {}
+        if self.allowed_user_ids and str(user.get("id", "")) not in self.allowed_user_ids:
+            log.warning("ignored press on invoice %s from a user not in APPROVER_USER_IDS",
+                        invoice_id)
+            self._answer(query["id"], "Not an approver for this workflow.")
+            return False
         name = self._actor_label or user.get("username") or user.get("id", "unknown")
         actor = f"telegram:{name}"
         outcome = handle(ApprovalDecision(invoice_id, approve, actor))

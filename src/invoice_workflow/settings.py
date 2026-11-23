@@ -114,6 +114,10 @@ class Settings:
     amount_tolerance: Decimal = Decimal("0.02")
     max_invoice_age_days: int = 365
     max_attachment_bytes: int = 10_000_000
+    # Webhook request body cap, checked before the JSON is parsed (base64 adds a third).
+    max_request_bytes: int = 20_000_000
+    # Host header values the webhook API answers to (DNS-rebinding protection).
+    allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost")
     retry_attempts: int = 3
     retry_base_seconds: float = 1.0
     max_failed_runs: int = 3
@@ -125,6 +129,9 @@ class Settings:
     webhook_token: str | None = field(default=None, repr=False)
     telegram_bot_token: str | None = field(default=None, repr=False)
     telegram_chat_id: str | None = None
+    # Telegram user ids (from.id) allowed to press Approve/Reject. Empty: any member of the
+    # configured chat (fine for a private chat with the bot, not for a group).
+    approver_user_ids: frozenset[str] = frozenset()
     # Display name written as `telegram:<label>` instead of the approver's Telegram username.
     decided_by_label: str | None = None
     google_sheet_id: str | None = None
@@ -150,6 +157,8 @@ class Settings:
                 f"ledger={'google-sheets' if self.sheets_enabled else 'local-sqlite'} "
                 f"llm={self.llm_model}@{self.llm_base_url} "
                 f"llm_token={'set' if self.llm_api_token else 'missing'} "
+                f"webhook_token={'set' if self.webhook_token else 'missing'} "
+                f"approvers={len(self.approver_user_ids) or 'any chat member'} "
                 f"threshold={self.auto_approve_threshold} "
                 f"currency_thresholds={ {k: str(v) for k, v in self.currency_thresholds.items()} }")
 
@@ -172,6 +181,22 @@ def _label(env: dict[str, str], key: str) -> str | None:
     return value
 
 
+def parse_user_ids(raw: str) -> frozenset[str]:
+    """'111, 222' -> {'111', '222'}: Telegram user ids are integers."""
+    ids = [part.strip() for part in raw.split(",") if part.strip()]
+    for value in ids:
+        if not value.lstrip("-").isdigit():
+            raise SettingsError("APPROVER_USER_IDS must be comma-separated Telegram user ids")
+    return frozenset(ids)
+
+
+def parse_hosts(raw: str) -> tuple[str, ...]:
+    hosts = tuple(h.strip().lower() for h in raw.split(",") if h.strip())
+    if not hosts:
+        raise SettingsError("ALLOWED_HOSTS must name at least one host")
+    return hosts
+
+
 def load_settings(environ: dict[str, str] | None = None) -> Settings:
     env = _merged_env(dict(os.environ) if environ is None else environ)
     sa = env.get("GOOGLE_SERVICE_ACCOUNT_FILE")
@@ -185,6 +210,8 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         amount_tolerance=_decimal(env, "AMOUNT_TOLERANCE", "0.02"),
         max_invoice_age_days=_int(env, "MAX_INVOICE_AGE_DAYS", 365, 1),
         max_attachment_bytes=_int(env, "MAX_ATTACHMENT_BYTES", 10_000_000, 1),
+        max_request_bytes=_int(env, "MAX_REQUEST_BYTES", 20_000_000, 1024),
+        allowed_hosts=parse_hosts(env.get("ALLOWED_HOSTS", "127.0.0.1,localhost")),
         retry_attempts=_int(env, "RETRY_ATTEMPTS", 3, 1),
         retry_base_seconds=float(_decimal(env, "RETRY_BASE_SECONDS", "1.0")),
         max_failed_runs=_int(env, "MAX_FAILED_RUNS", 3, 1),
@@ -196,6 +223,7 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         webhook_token=env.get("WEBHOOK_TOKEN"),
         telegram_bot_token=env.get("TELEGRAM_BOT_TOKEN"),
         telegram_chat_id=env.get("TELEGRAM_CHAT_ID"),
+        approver_user_ids=parse_user_ids(env.get("APPROVER_USER_IDS", "")),
         decided_by_label=_label(env, "DECIDED_BY_LABEL"),
         google_sheet_id=env.get("GOOGLE_SHEET_ID"),
         google_service_account_file=Path(sa).expanduser() if sa else None,

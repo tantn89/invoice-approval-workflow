@@ -1,7 +1,10 @@
-"""FastAPI service: email webhook intake and read-only invoice status.
+"""FastAPI service: email webhook intake and invoice status.
 
-Bind it to loopback (the CLI does). When WEBHOOK_TOKEN is set, callers must send it in the
-X-Webhook-Token header. Duplicate deliveries answer 202 with `duplicate: true` and do nothing.
+Bind it to loopback (the CLI does, and `serve` refuses to start without WEBHOOK_TOKEN).
+Callers send the token in the X-Webhook-Token header, for the webhook and for the status
+endpoint alike. Requests whose Host header is not an allowed host are refused (DNS
+rebinding), and a body over MAX_REQUEST_BYTES is refused before it is parsed. Duplicate
+deliveries answer 202 with `duplicate: true` and do nothing.
 """
 
 from __future__ import annotations
@@ -13,6 +16,8 @@ import json
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .app_wiring import AppContext
 from .invoice_schemas import EmailWebhookPayload
@@ -32,9 +37,62 @@ def decode_attachment(content_base64: str, max_bytes: int) -> bytes:
     return data
 
 
+class BodySizeLimit:
+    """Refuse a request body larger than `max_bytes` with 413: by Content-Length when sent,
+    otherwise by counting the streamed chunks, before the app reads the whole body."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        length = dict(scope.get("headers") or []).get(b"content-length")
+        if length is not None and (not length.isdigit() or int(length) > self.max_bytes):
+            await self._too_large(send)
+            return
+        seen = 0
+        body: list[bytes] = []
+        while True:  # buffer up to the cap, then replay the chunks to the app
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            seen += len(chunk)
+            if seen > self.max_bytes:
+                await self._too_large(send)
+                return
+            body.append(chunk)
+            if not message.get("more_body", False):
+                break
+        index = 0
+
+        async def replay() -> Message:
+            nonlocal index
+            if index < len(body):
+                index += 1
+                return {"type": "http.request", "body": body[index - 1],
+                        "more_body": index < len(body)}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+    @staticmethod
+    async def _too_large(send: Send) -> None:
+        payload = json.dumps({"detail": "request body too large"}).encode()
+        await send({"type": "http.response.start", "status": 413,
+                    "headers": [(b"content-type", b"application/json"),
+                                (b"content-length", str(len(payload)).encode())]})
+        await send({"type": "http.response.body", "body": payload})
+
+
 def create_app(ctx: AppContext) -> FastAPI:
     app = FastAPI(title="invoice-approval-workflow", version="0.1.0")
     settings, pipeline, store = ctx.settings, ctx.pipeline, ctx.store
+    # Added last runs first: the Host check, then the body cap, then the routes.
+    app.add_middleware(BodySizeLimit, max_bytes=settings.max_request_bytes)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
 
     def check_token(token: str | None) -> None:
         if settings.webhook_token and not hmac.compare_digest(
@@ -67,7 +125,9 @@ def create_app(ctx: AppContext) -> FastAPI:
                 "skipped": [a.filename for a in payload.attachments if not a.is_pdf]}
 
     @app.get("/invoices/{invoice_id}")
-    def get_invoice(invoice_id: int) -> dict[str, Any]:
+    def get_invoice(invoice_id: int,
+                    x_webhook_token: str | None = Header(default=None)) -> dict[str, Any]:
+        check_token(x_webhook_token)
         try:
             rec = store.get(invoice_id)
         except KeyError:

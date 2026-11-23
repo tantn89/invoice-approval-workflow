@@ -17,7 +17,7 @@ from .conftest import Harness
 def api(harness: Harness, **settings: Any) -> TestClient:
     s = replace(harness.settings, **settings)
     ctx = AppContext(s, harness.store, harness.pipeline, harness.ledger, harness.approver)
-    return TestClient(create_app(ctx))
+    return TestClient(create_app(ctx), base_url="http://127.0.0.1")
 
 
 def payload(pdf: bytes, message_id: str = "<inv-42@northwind>") -> dict[str, Any]:

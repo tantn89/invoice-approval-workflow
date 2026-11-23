@@ -75,6 +75,9 @@ def cmd_serve(ctx: AppContext, host: str, port: int) -> None:
 
     if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
         sys.exit("refusing to bind a non-loopback address")
+    if not ctx.settings.webhook_token:
+        # Loopback is not a boundary on a shared machine or behind a local proxy.
+        sys.exit("refusing to serve without WEBHOOK_TOKEN: set it in the environment or app.env")
     start_workers(ctx)
     uvicorn.run(create_app(ctx), host=host, port=port, log_level="info")
 
@@ -91,7 +94,8 @@ def main(argv: list[str] | None = None) -> None:
     w.add_argument("--interval", type=float, default=5.0)
     sub.add_parser("resume", help="run every runnable or due failed invoice once")
     p = sub.add_parser("poll-approvals",
-                       help="apply approval callbacks (Telegram drops a press after ~150 s)")
+                       help="apply approval callbacks (an uncollected press expires, about 150 s"
+                            " per the Bot API server source)")
     p.add_argument("--once", action="store_true")
     ra = sub.add_parser("resend-approval", help="send a fresh approval card for a waiting invoice")
     ra.add_argument("invoice_id", type=int)
