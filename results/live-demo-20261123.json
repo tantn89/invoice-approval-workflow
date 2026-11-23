@@ -1,0 +1,76 @@
+{
+  "ledger": "google-sheets",
+  "approver": "telegram",
+  "sheet_header_updated": true,
+  "invoices": [
+    {
+      "role": "auto_approve",
+      "doc_id": "inv-002",
+      "invoice_id": 1,
+      "newly_ingested": true,
+      "vendor": "Siam Cloud Hosting Co., Ltd.",
+      "invoice_number": "SCH-72564",
+      "currency": "USD",
+      "total": "124.00",
+      "status": "posted",
+      "route": "auto_approve",
+      "reason_codes": [],
+      "ledger_ref": "sheets:ledger!A2:O2",
+      "approval_card": null,
+      "audit_events": [
+        "received",
+        "extracted",
+        "validated",
+        "approved",
+        "posted"
+      ]
+    },
+    {
+      "role": "needs_approval",
+      "doc_id": "inv-034",
+      "invoice_id": 2,
+      "newly_ingested": true,
+      "vendor": "Acme Paper Goods Inc",
+      "invoice_number": "INV027373",
+      "currency": "USD",
+      "total": "2285.82",
+      "status": "awaiting_approval",
+      "route": "needs_approval",
+      "reason_codes": [
+        "amount_over_threshold"
+      ],
+      "ledger_ref": null,
+      "approval_card": "telegram message 5",
+      "audit_events": [
+        "received",
+        "extracted",
+        "validated",
+        "awaiting_approval"
+      ]
+    },
+    {
+      "role": "duplicate",
+      "doc_id": "inv-031",
+      "invoice_id": 3,
+      "newly_ingested": true,
+      "vendor": "Siam Cloud Hosting Co., Ltd.",
+      "invoice_number": "SCH-72564",
+      "currency": "USD",
+      "total": "124.00",
+      "status": "awaiting_approval",
+      "route": "needs_approval",
+      "reason_codes": [
+        "possible_duplicate"
+      ],
+      "ledger_ref": null,
+      "approval_card": "telegram message 6",
+      "audit_events": [
+        "received",
+        "extracted",
+        "validated",
+        "awaiting_approval"
+      ]
+    }
+  ],
+  "run_at": "2026-11-23T16:56:42+07:00"
+}
