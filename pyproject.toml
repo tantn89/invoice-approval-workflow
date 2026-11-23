@@ -23,7 +23,8 @@ dependencies = [
 
 [project.optional-dependencies]
 eval = ["fpdf2>=2.7"]  # synthetic invoice PDFs (brings Pillow for the scanned page)
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "fpdf2>=2.7", "types-requests"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "fpdf2>=2.7", "types-requests",
+       "pillow>=10"]  # pillow: scripts/mask-demo-screenshots.py
 
 [project.scripts]
 invoice-workflow = "invoice_workflow.cli:main"

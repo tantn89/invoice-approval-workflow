@@ -21,6 +21,10 @@ dataset/
 # Local planning notes and reports
 plans/
 
+# Unmasked demo screenshots (they show the reviewer's Telegram name); the committed copies
+# in docs/media/ are produced from them by scripts/mask-demo-screenshots.py
+docs/media/raw/
+
 # Python
 __pycache__/
 *.pyc
