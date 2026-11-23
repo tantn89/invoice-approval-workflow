@@ -1,0 +1,4 @@
+# n8n exports, Code node sources and shell scripts run on Linux: keep LF on every checkout.
+n8n/** text eol=lf
+*.sh text eol=lf
+*.png binary

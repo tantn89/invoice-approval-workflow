@@ -31,3 +31,6 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# n8n: builder output (re-import input); the committed artifact is n8n/workflows/ (export)
+n8n/import/

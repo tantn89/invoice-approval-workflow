@@ -1,0 +1,23 @@
+# systemd user unit for the loopback-only n8n instance of the invoice approval workflow.
+#   cp n8n/deploy/n8n-invoice.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now n8n-invoice.service
+[Unit]
+Description=n8n for the invoice approval workflow (127.0.0.1:5678)
+After=network-online.target llm-api-guard.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+# Written by scripts/n8n_setup.py write-runtime-vars (chmod 600).
+ConditionPathExists=%h/.config/invoice-workflow/n8n-runtime.vars
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/invoice-workflow/n8n-runtime.vars
+ExecStart=%h/projects/invoice-approval-workflow/n8n/deploy/n8n-cli.sh start
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

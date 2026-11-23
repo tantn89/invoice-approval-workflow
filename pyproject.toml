@@ -28,6 +28,7 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "fpdf2>=2.7", "types-requests"]
 [project.scripts]
 invoice-workflow = "invoice_workflow.cli:main"
 invoice-eval = "invoice_workflow.evaluation.eval_cli:main"
+invoice-n8n = "invoice_workflow.n8n_support.n8n_setup_cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/invoice_workflow"]
