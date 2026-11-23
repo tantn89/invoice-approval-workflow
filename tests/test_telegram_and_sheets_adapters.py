@@ -17,6 +17,7 @@ from invoice_workflow.adapters.ports import (
     LedgerRow,
 )
 from invoice_workflow.adapters.telegram_approver import TelegramApprover, parse_callback_data
+from invoice_workflow.cli import POLL_RETRY_SECONDS, poll_approvals
 from invoice_workflow.retry_policy import PermanentError, TransientError
 
 from .shared_telegram_queue_fake import CHAT, SharedTelegramQueue, press
@@ -170,7 +171,7 @@ def test_callback_data_parsing() -> None:
 
 
 @pytest.mark.parametrize(("status", "error"), [(429, TransientError), (502, TransientError),
-                                               (401, PermanentError), (409, PermanentError)])
+                                               (409, TransientError), (401, PermanentError)])
 def test_telegram_errors_are_classified_without_leaking_the_token(status: int,
                                                                   error: type[Exception]) -> None:
     transport = httpx.MockTransport(lambda _r: httpx.Response(status, json={"ok": False}))
@@ -178,6 +179,49 @@ def test_telegram_errors_are_classified_without_leaking_the_token(status: int,
     with pytest.raises(error) as info:
         a.poll_decisions(lambda _d: "", 0)
     assert "fake-token" not in str(info.value)
+
+
+class _StopPolling(Exception):
+    """Ends the endless `poll-approvals` loop inside a test."""
+
+
+def test_poll_approvals_loop_retries_after_a_409_and_applies_the_press(
+        capsys: pytest.CaptureFixture[str]) -> None:
+    """Another poller's overlapping getUpdates ends ours with HTTP 409. The loop must keep
+    going (as `serve` does) and still apply the press, instead of exiting."""
+    replies = iter([
+        httpx.Response(409, json={"ok": False, "description": "Conflict: terminated by other "
+                                  "getUpdates request"}),
+        httpx.Response(200, json={"ok": True, "result": [callback(700, CHAT, "approve:4")]}),
+    ])
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/getUpdates"):
+            try:
+                return next(replies)
+            except StopIteration:
+                raise _StopPolling from None
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    state: dict[str, str] = {}
+    naps: list[float] = []
+    a = TelegramApprover("123:fake-token", CHAT, state.get, state.__setitem__,
+                         httpx.MockTransport(handler), sleep=naps.append, clock=lambda: 1000.0)
+    seen: list[ApprovalDecision] = []
+    with pytest.raises(_StopPolling):
+        poll_approvals(a, lambda d: seen.append(d) or "ok", once=False, sleep=naps.append)
+    assert seen == [ApprovalDecision(4, True, "telegram:alice")]
+    assert naps == [POLL_RETRY_SECONDS] and state[OFF] == "701"
+    assert "applied 1 decision(s)" in capsys.readouterr().out
+
+
+def test_poll_approvals_once_reports_a_409_instead_of_looping() -> None:
+    transport = httpx.MockTransport(lambda _r: httpx.Response(409, json={"ok": False}))
+    a = TelegramApprover("123:fake-token", CHAT, lambda _k: None, lambda _k, _v: None, transport)
+    naps: list[float] = []
+    with pytest.raises(TransientError, match="HTTP 409"):
+        poll_approvals(a, lambda _d: "", once=True, sleep=naps.append)
+    assert naps == []
 
 # ---- Google Sheets ----------------------------------------------------------------------
 

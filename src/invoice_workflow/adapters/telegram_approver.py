@@ -104,7 +104,9 @@ class TelegramApprover:
             body = resp.json()
         except ValueError:
             body = {}
-        if resp.status_code == 429 or resp.status_code >= 500:
+        # 409: another getUpdates call on the same bot ended this one ("terminated by other
+        # getUpdates request"). Nothing was confirmed, so polling again is safe.
+        if resp.status_code in (409, 429) or resp.status_code >= 500:
             raise TransientError(f"telegram {method}: HTTP {resp.status_code}")
         if resp.status_code != 200 or not body.get("ok"):
             desc = str(body.get("description", ""))[:200]

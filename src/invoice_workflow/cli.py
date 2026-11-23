@@ -13,10 +13,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .adapter_smoke_check import check_sheets, check_telegram
-from .adapters.ports import ApprovalDecision
+from .adapters.ports import ApprovalDecision, Approver, DecisionHandler
 from .app_wiring import AppContext, build_app
 from .approval_decisions import apply_decision
 from .folder_watch_intake import scan_folder_once, watch_folder
+from .retry_policy import TransientError
 from .settings import SettingsError, load_settings
 
 log = logging.getLogger("invoice_workflow")
@@ -42,6 +43,29 @@ def start_workers(ctx: AppContext, resume_every: float = 30) -> None:
     threading.Thread(target=_loop, args=("resume", ctx.pipeline.resume_all, resume_every),
                      daemon=True).start()
     threading.Thread(target=_loop, args=("approvals", poll, 0), daemon=True).start()
+
+
+POLL_RETRY_SECONDS = 5.0
+
+
+def poll_approvals(approver: Approver, handle: DecisionHandler, once: bool,
+                   sleep: Callable[[float], None] = time.sleep) -> None:
+    """`poll-approvals`: apply button presses. Without `once` it runs until stopped, and a
+    transient error (network, 429/5xx, or a 409 when another poller's getUpdates overlaps
+    this one) is logged and polled again after a pause, as the `serve` worker does. Nothing
+    is confirmed by a failed call, so no press is lost."""
+    while True:
+        try:
+            n = approver.poll_decisions(handle, 30)
+        except TransientError as exc:
+            if once:
+                raise
+            log.warning("poll-approvals: %s; polling again in %.0f s", exc, POLL_RETRY_SECONDS)
+            sleep(POLL_RETRY_SECONDS)
+            continue
+        print(f"applied {n} decision(s)")
+        if once:
+            return
 
 
 def cmd_serve(ctx: AppContext, host: str, port: int) -> None:
@@ -100,11 +124,10 @@ def main(argv: list[str] | None = None) -> None:
         for rec in ctx.pipeline.resume_all():
             print(f"invoice {rec.id}: {rec.status.value}")
     elif args.cmd == "poll-approvals":
-        while True:
-            n = ctx.approver.poll_decisions(lambda dec: apply_decision(ctx.pipeline, dec), 30)
-            print(f"applied {n} decision(s)")
-            if args.once:
-                break
+        try:
+            poll_approvals(ctx.approver, lambda dec: apply_decision(ctx.pipeline, dec), args.once)
+        except TransientError as exc:
+            sys.exit(f"poll-approvals: {exc}")
     elif args.cmd == "resend-approval":
         try:
             rec = ctx.pipeline.resend_approval(args.invoice_id, "cli")
