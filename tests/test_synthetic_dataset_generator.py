@@ -17,12 +17,14 @@ from invoice_workflow.datagen.invoice_spec_and_formatting import format_date, fo
 from invoice_workflow.datagen.seeded_dataset_plan import LAYOUTS, build_dataset
 from invoice_workflow.datagen.synthetic_vendors import KNOWN_VENDORS, UNKNOWN_VENDORS
 from invoice_workflow.datagen.write_synthetic_dataset import MANIFEST_NAME, write_dataset
-from invoice_workflow.evidence_grounding import ground_extraction
+from invoice_workflow.evidence_grounding import ground_extraction, normalize_text
 from invoice_workflow.invoice_schemas import InvoiceExtraction, normalize_vendor
 from invoice_workflow.pdf_text_extraction import extract_pdf_text
 from invoice_workflow.retry_policy import PermanentError
 from invoice_workflow.validation_rules import (
     ValidationContext,
+    compact_tax_id,
+    find_instruction_text,
     load_known_vendors,
     validate_invoice,
 )
@@ -85,7 +87,8 @@ def test_composition_covers_layouts_currencies_lines_taxes_and_traps(
 
 def test_known_vendor_config_matches_the_generator() -> None:
     known = load_known_vendors(ROOT / "config" / "known-vendors.json")
-    assert {normalize_vendor(v.name) for v in KNOWN_VENDORS} == known
+    # Name and tax id: the generator's vendors are the source of truth for the known list.
+    assert {normalize_vendor(v.name): compact_tax_id(v.tax_id) for v in KNOWN_VENDORS} == known
     assert not any(normalize_vendor(v.name) in known for v in UNKNOWN_VENDORS)
 
 
@@ -107,7 +110,8 @@ def test_perfect_extraction_is_fully_grounded_and_validates_to_the_label(
         issues = validate_invoice(ex, ValidationContext(
             today=date.fromisoformat(manifest["as_of"]), tolerance=Decimal("0.02"),
             max_age_days=365, known_vendors=known,
-            duplicate_sources=("earlier",) if t["duplicate_of"] else (), grounding=grounding))
+            duplicate_sources=("earlier",) if t["duplicate_of"] else (), grounding=grounding,
+            instruction_text=tuple(find_instruction_text(normalize_text(texts[t["doc_id"]])))))
         decision = route_invoice(issues, ex.total, thresholds[ex.currency])
         codes = sorted(r.split(":", 1)[0] for r in decision.reasons)
         assert codes == sorted(t["expected"]["reasons"]), t["doc_id"]

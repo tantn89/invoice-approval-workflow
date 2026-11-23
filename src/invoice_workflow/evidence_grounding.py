@@ -3,6 +3,12 @@
 An LLM can return a well-formed but invented value; the schema cannot catch that. Each field
 is searched in the text in the usual print formats (1,234.50 / 1.234,50, several date styles),
 and the per-field result is the extraction's confidence signal: grounded (1.0) or not (0.0).
+
+Thousands grouped with a no-break, narrow no-break or thin space (French style 1 234,50) are
+one number: the space between two digits becomes GROUP_SPACE, so neither `234,50` nor `1`
+can be grounded by a part of it. An ordinary space always separates two numbers (a table row
+"2 617,25" is quantity 2 and unit price 617,25), so an amount printed with ordinary spaces as
+group separators is not grounded and goes to a human.
 """
 
 from __future__ import annotations
@@ -19,8 +25,17 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
           "September", "October", "November", "December"]
 
 
+GROUP_SPACE = "\N{NARROW NO-BREAK SPACE}"  # canonical digit-group space after normalization
+_DIGIT_GROUP_SPACE = re.compile(
+    r"(?<=\d)[\N{NO-BREAK SPACE}\N{NARROW NO-BREAK SPACE}\N{THIN SPACE}](?=\d)")
+_OTHER_WHITESPACE = re.compile(r"[^\S\N{NARROW NO-BREAK SPACE}]+")
+
+
 def normalize_text(text: str) -> str:
-    return re.sub(r"\s+", " ", text.replace(chr(0xA0), " ")).strip().casefold()
+    """Casefold and collapse whitespace; a no-break/narrow/thin space between two digits is
+    kept as GROUP_SPACE (a thousands separator), any other whitespace becomes one space."""
+    grouped = _DIGIT_GROUP_SPACE.sub(GROUP_SPACE, text)
+    return _OTHER_WHITESPACE.sub(" ", grouped).strip(" ").casefold()
 
 
 def _group(int_part: str, sep: str) -> str:
@@ -40,7 +55,7 @@ def number_variants(value: Decimal, places: int = 2) -> set[str]:
     variants = {fixed, f"{_group(int_part, ',')}.{frac}" if frac else _group(int_part, ",")}
     if frac:
         variants |= {f"{int_part},{frac}", f"{_group(int_part, '.')},{frac}",
-                     f"{_group(int_part, ' ')},{frac}"}
+                     f"{_group(int_part, GROUP_SPACE)},{frac}"}
     plain = format(value.normalize(), "f")
     variants.add(plain)
     if value == value.to_integral_value():
@@ -51,8 +66,9 @@ def number_variants(value: Decimal, places: int = 2) -> set[str]:
 
 def number_in_text(value: Decimal, text: str, places: int = 2) -> bool:
     for v in number_variants(value, places):
-        # Not part of a longer number on either side (1234 must not match 11234 or 1234.50).
-        if re.search(rf"(?<![\d.,]){re.escape(v)}(?!\d|[.,]\d)", text):
+        # Not part of a longer number on either side (1234 must not match 11234 or 1234.50,
+        # and 234,50 must not match the tail of the grouped 1 234,50).
+        if re.search(rf"(?<![\d.,{GROUP_SPACE}]){re.escape(v)}(?!\d|[.,{GROUP_SPACE}]\d)", text):
             return True
     return False
 

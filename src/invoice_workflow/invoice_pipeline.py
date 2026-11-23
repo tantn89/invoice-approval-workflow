@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from typing import Any, TypeVar
 from zoneinfo import ZoneInfo
@@ -32,7 +32,7 @@ from .adapters.ports import (
 )
 from .approval_records import approval_request, ledger_row
 from .approval_routing import route_invoice
-from .evidence_grounding import field_confidence, ground_extraction
+from .evidence_grounding import field_confidence, ground_extraction, normalize_text
 from .invoice_schemas import InvoiceExtraction, normalize_key_part, normalize_vendor
 from .invoice_state_machine import RUNNABLE, Status
 from .invoice_state_store import (
@@ -47,7 +47,12 @@ from .llm_invoice_extractor import extract_invoice
 from .pdf_text_extraction import extract_pdf_text
 from .retry_policy import PermanentError, RetryPolicy, TransientError, next_run_delay
 from .settings import Settings
-from .validation_rules import ValidationContext, issues_to_json, validate_invoice
+from .validation_rules import (
+    ValidationContext,
+    find_instruction_text,
+    issues_to_json,
+    validate_invoice,
+)
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -57,7 +62,7 @@ ACTOR = "pipeline"
 class InvoicePipeline:
     def __init__(self, store: InvoiceStateStore, llm: LlmClient, ledger: Ledger,
                  approver: Approver, settings: Settings,
-                 known_vendors: frozenset[str],
+                 known_vendors: Mapping[str, str | None],
                  retry: RetryPolicy | None = None, clock: Clock = utc_now) -> None:
         self.store, self.llm, self.ledger, self.approver = store, llm, ledger, approver
         self.settings, self.known_vendors, self.clock = settings, known_vendors, clock
@@ -188,7 +193,8 @@ class InvoicePipeline:
 
     def _validate(self, rec: InvoiceRecord, lease: str) -> InvoiceRecord:
         ex = self._extraction(rec)
-        grounding = ground_extraction(ex, rec.pdf_text or "")
+        text = rec.pdf_text or ""
+        grounding = ground_extraction(ex, text)
         vendor, number = normalize_vendor(ex.vendor_name), normalize_key_part(ex.invoice_number)
         dupes = [f"invoice #{i}" for i in self.store.same_vendor_and_number(vendor, number, rec.id)]
         if self._call(rec, "ledger_lookup", lambda: self.ledger.has_invoice(vendor, number)):
@@ -197,7 +203,8 @@ class InvoicePipeline:
         issues = validate_invoice(ex, ValidationContext(
             today=today, tolerance=self.settings.amount_tolerance,
             max_age_days=self.settings.max_invoice_age_days, known_vendors=self.known_vendors,
-            duplicate_sources=tuple(dupes), grounding=grounding))
+            duplicate_sources=tuple(dupes), grounding=grounding,
+            instruction_text=tuple(find_instruction_text(normalize_text(text)))))
         decision = route_invoice(issues, ex.total, self.settings.threshold_for(ex.currency))
         return self.store.transition(
             rec.id, Status.VALIDATED, ACTOR,

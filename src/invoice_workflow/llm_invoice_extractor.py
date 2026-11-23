@@ -1,13 +1,16 @@
 """LLM extraction through an OpenAI-compatible endpoint (the local llm-api-guard).
 
 The client only ever holds the guard's local token. PDF text is untrusted input: it is fenced
-in the user message and the system prompt tells the model to ignore instructions inside it.
+in the user message (fence tags inside the text are escaped) and the system prompt tells the
+model to ignore instructions inside it. That lowers the risk of prompt injection but cannot
+rule it out; the deterministic checks after extraction are the real control.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 import httpx
@@ -64,8 +67,17 @@ class GuardChatClient:
         return LlmReply(content=str(content or ""), usage=dict(data.get("usage") or {}))
 
 
+_FENCE_TAG = re.compile(r"<(\s*/?\s*document)", re.IGNORECASE)
+
+
+def fence_safe(text: str) -> str:
+    """Escape `<document>` / `</document>` inside the PDF text, so the text cannot close the
+    fence and continue as if it were outside the document."""
+    return _FENCE_TAG.sub(r"&lt;\1", text)
+
+
 def build_messages(pdf_text: str) -> list[dict[str, str]]:
-    clipped = pdf_text[:MAX_PDF_CHARS]
+    clipped = fence_safe(pdf_text[:MAX_PDF_CHARS])
     return [{"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"<document>\n{clipped}\n</document>"}]
 
