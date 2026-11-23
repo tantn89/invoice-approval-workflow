@@ -2,12 +2,24 @@
 
 Only button presses from the configured chat are accepted. The bot token is part of every
 request URL, so errors are reported by exception type only and httpx request logging is muted.
+
+The bot is shared with the n8n build, and Telegram has one update queue per bot: a
+`getUpdates` call with offset N deletes every update below N for every poller. So each poller
+owns a disjoint set of updates and its offset only advances over a contiguous run of updates
+it owns. Another poller's press stops the offset and is left for that poller; presses of ours
+behind it are remembered by `update_id`, so each is applied once.
+
+Telegram drops an unconfirmed callback_query about 150 s after the press, whether or not
+anyone polled it. A press is only applied if this poller (`serve`, or `poll-approvals`) runs
+within that window.
 """
 
 from __future__ import annotations
 
 import html
+import json
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -20,10 +32,22 @@ logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines include t
 log = logging.getLogger(__name__)
 
 API = "https://api.telegram.org"
-OFFSET_KEY = "telegram_update_offset"
+KEY_PREFIX = "telegram"  # kv keys: telegram_update_offset, telegram_handled_updates
+OFFSET_KEY = f"{KEY_PREFIX}_update_offset"
 # Cards sent by the n8n build of this workflow (same bot) carry this callback prefix. Their
-# presses belong to the n8n poller, so this poller never answers or edits them.
+# presses belong to the n8n poller, so this poller never confirms, answers or edits them.
 N8N_CALLBACK_PREFIX = "n8n:"
+CALLBACK_QUERY_TTL_SECONDS = 150  # Bot API server: an unconfirmed callback_query expires
+HANDLED_RETENTION_SECONDS = 3600  # far longer than any update we can be sent again
+FOREIGN_ONLY_BACKOFF_SECONDS = 2.0  # the queue head is another poller's press: do not spin
+
+KvGet = Callable[[str], str | None]
+KvSet = Callable[[str, str], None]
+
+
+def owned_by_code_first(data: str) -> bool:
+    """Every callback except the n8n build's. Malformed ones are ours to answer and drop."""
+    return not data.startswith(N8N_CALLBACK_PREFIX)
 
 
 def callback_data(action: str, invoice_id: int) -> str:
@@ -48,12 +72,20 @@ def format_card(req: ApprovalRequest) -> str:
 
 
 class TelegramApprover:
-    def __init__(self, token: str, chat_id: str, get_offset: Callable[[], str | None],
-                 set_offset: Callable[[str], None],
-                 transport: httpx.BaseTransport | None = None) -> None:
+    """`get_kv`/`set_kv` persist the poll state under `<key_prefix>_update_offset` and
+    `<key_prefix>_handled_updates`. `owns(callback_data)` decides which presses are ours."""
+
+    def __init__(self, token: str, chat_id: str, get_kv: KvGet, set_kv: KvSet,
+                 transport: httpx.BaseTransport | None = None, *, key_prefix: str = KEY_PREFIX,
+                 owns: Callable[[str], bool] = owned_by_code_first,
+                 sleep: Callable[[float], None] = time.sleep,
+                 clock: Callable[[], float] = time.time) -> None:
         self._base = f"{API}/bot{token}"
         self._chat_id = str(chat_id)
-        self._get_offset, self._set_offset = get_offset, set_offset
+        self._get_kv, self._set_kv = get_kv, set_kv
+        self._offset_key = f"{key_prefix}_update_offset"
+        self._handled_key = f"{key_prefix}_handled_updates"
+        self._owns, self._sleep, self._clock = owns, sleep, clock
         self._http = httpx.Client(timeout=httpx.Timeout(15, read=60), transport=transport)
 
     def _call(self, method: str, payload: dict[str, Any], read_timeout: float = 15) -> Any:
@@ -84,28 +116,63 @@ class TelegramApprover:
         return f"telegram:{result['chat']['id']}:{result['message_id']}"
 
     def poll_decisions(self, handle: DecisionHandler, timeout_seconds: int = 30) -> int:
-        offset = self._get_offset()
+        stored = self._get_kv(self._offset_key)
+        offset = int(stored) if stored else 0
+        handled = self._load_handled()
         payload: dict[str, Any] = {"timeout": timeout_seconds,
                                    "allowed_updates": ["callback_query"]}
         if offset:
-            payload["offset"] = int(offset)
+            payload["offset"] = offset
         updates = self._call("getUpdates", payload, read_timeout=timeout_seconds + 15)
-        handled = 0
+        applied = fresh = 0
+        contiguous = True
         for update in updates:
-            # Advance first: a poisoned update must not be re-delivered forever.
-            self._set_offset(str(int(update["update_id"]) + 1))
+            update_id = int(update["update_id"])
             query = update.get("callback_query")
-            if query and self._handle_query(query, handle):
-                handled += 1
-        return handled
+            if query is not None and not self._owns(str(query.get("data", ""))):
+                contiguous = False  # another poller's press: never confirm it
+                continue
+            if contiguous:
+                offset = update_id + 1
+            if str(update_id) in handled:
+                continue
+            fresh += 1
+            # Record first: a poisoned update must not be applied again and again.
+            handled[str(update_id)] = int(self._clock())
+            self._save(offset, handled)
+            if query is not None and self._handle_query(query, handle):
+                applied += 1
+        self._save(offset, handled)
+        if updates and not fresh:
+            # Only presses of another poller (or ones applied already) are queued. Telegram
+            # answers at once while they sit there, so wait instead of polling in a tight loop.
+            self._sleep(FOREIGN_ONLY_BACKOFF_SECONDS)
+        return applied
+
+    def _load_handled(self) -> dict[str, int]:
+        raw = self._get_kv(self._handled_key)
+        try:
+            data = json.loads(raw) if raw else {}
+        except ValueError:
+            data = {}
+        return {str(k): int(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+    def _save(self, offset: int, handled: dict[str, int]) -> None:
+        """Persist the offset and the applied ids. Ids below the offset are confirmed and
+        never sent again; old ids have expired at Telegram."""
+        now = int(self._clock())
+        keep = {k: t for k, t in handled.items()
+                if int(k) >= offset and now - t <= HANDLED_RETENTION_SECONDS}
+        handled.clear()
+        handled.update(keep)
+        if offset:
+            self._set_kv(self._offset_key, str(offset))
+        self._set_kv(self._handled_key, json.dumps(keep, sort_keys=True))
 
     def _handle_query(self, query: dict[str, Any], handle: DecisionHandler) -> bool:
         message = query.get("message") or {}
         chat_id = str((message.get("chat") or {}).get("id", ""))
         data = str(query.get("data", ""))
-        if data.startswith(N8N_CALLBACK_PREFIX):
-            log.info("left a callback of the n8n build unanswered")
-            return False
         parsed = parse_callback_data(data)
         if chat_id != self._chat_id or parsed is None:
             log.warning("ignored callback from chat %s (data ok: %s)", chat_id, parsed is not None)

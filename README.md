@@ -21,6 +21,8 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 invoice-workflow serve                  # 127.0.0.1:8765, webhook + background workers
 invoice-workflow watch-folder inbox/    # folder-watch intake
 invoice-workflow resume                 # re-run runnable / due failed invoices
+invoice-workflow poll-approvals         # apply Telegram button presses (also part of serve)
+invoice-workflow resend-approval 12     # fresh approval card for an invoice still waiting
 invoice-workflow decide 12 approve      # manual decision (fake approver mode)
 invoice-workflow show 12                # status + audit trail
 invoice-workflow check-adapters         # live TEST check of Sheets and Telegram
@@ -65,14 +67,22 @@ subtotal, tax, total, decided_by, line_count, status, source`.
 - Only the tab name of `GOOGLE_SHEET_RANGE` is used; the columns always follow the list above.
   `check-adapters` and `invoice-eval demo-live` rewrite the header row when it differs.
 
-Known limitation: `check-adapters` polls Telegram with the app's own update offset. An
-Approve/Reject pressed while it runs is consumed by the check and not applied, so press it
-again, or run the check only when no card is pending.
+## Telegram approvals
 
-The n8n build's cards use the same bot. Their button presses carry the `n8n:` prefix, and
-this poller leaves them unanswered for the n8n poller. Run the code-first `poll-approvals`
-after the n8n poller has handled its own presses, which takes about 20 s: the code-first
-poll confirms every queued update.
+- **Run the poller while approvers press:** Telegram drops an unconfirmed button press
+  (`callback_query`) about 150 s after the press. Keep `serve` (or `poll-approvals` without
+  `--once`) running while cards are pending. A press made while no poller ran is lost; use
+  `resend-approval <id>` to send a fresh card and press again. The old card keeps working, and
+  a decision is applied once whichever card it comes from.
+- **Shared with the n8n build:** both builds use the same bot, and Telegram has one update
+  queue per bot: a `getUpdates` call with offset N deletes every update below N for every
+  poller. So each poller owns its own presses (n8n cards carry the `n8n:` prefix; code-first
+  owns every other press) and moves its offset only over a contiguous run of its own updates.
+  A press of the other build is left in the queue, unanswered; presses of ours behind it are
+  remembered by `update_id` in the `kv` table, so each is applied once. Neither build can
+  delete the other's presses, in either order or with both running.
+- **`check-adapters`** keeps its own offset and owns only presses on its TEST card, so it
+  never consumes a real press.
 
 ## Evaluation
 

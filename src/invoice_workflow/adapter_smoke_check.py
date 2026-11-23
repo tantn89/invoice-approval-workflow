@@ -3,9 +3,8 @@
 - Sheets: ensure the tab and header, append one TEST row, find it, delete it.
 - Telegram: send one TEST approval card, then poll callbacks once WITHOUT applying them.
 
-Known limitation: the Telegram poll shares the app's update offset (same kv key). A real
-Approve/Reject pressed while the smoke check polls is consumed here and NOT applied; press it
-again, or run the smoke check only when no approval card is pending.
+The Telegram poll owns only presses on TEST cards (invoice 0) and keeps its own offset, so it
+never confirms (deletes) a real press of either build; those stay for their own pollers.
 """
 
 from __future__ import annotations
@@ -15,12 +14,17 @@ from datetime import UTC, datetime
 
 from .adapters.google_sheets_ledger import GoogleSheetsLedger, service_account_session
 from .adapters.ports import ApprovalDecision, ApprovalRequest, LedgerRow
-from .adapters.telegram_approver import TelegramApprover
+from .adapters.telegram_approver import TelegramApprover, callback_data
 from .invoice_state_store import InvoiceStateStore
 from .retry_policy import PermanentError, TransientError
 from .settings import Settings
 
-SMOKE_OFFSET_KEY = "telegram_update_offset"
+SMOKE_KEY_PREFIX = "smoke_telegram"
+TEST_CALLBACKS = frozenset({callback_data("approve", 0), callback_data("reject", 0)})
+
+
+def is_test_card_callback(data: str) -> bool:
+    return data in TEST_CALLBACKS
 
 
 def check_sheets(settings: Settings) -> str:
@@ -51,8 +55,8 @@ def check_telegram(settings: Settings, store: InvoiceStateStore) -> str:
     if not settings.telegram_enabled:
         return "SKIP telegram: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured"
     approver = TelegramApprover(settings.telegram_bot_token or "", settings.telegram_chat_id or "",
-                                get_offset=lambda: store.get_kv(SMOKE_OFFSET_KEY),
-                                set_offset=lambda v: store.set_kv(SMOKE_OFFSET_KEY, v))
+                                store.get_kv, store.set_kv, key_prefix=SMOKE_KEY_PREFIX,
+                                owns=is_test_card_callback)
     seen: list[ApprovalDecision] = []
 
     def record_only(decision: ApprovalDecision) -> str:

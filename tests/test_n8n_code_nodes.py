@@ -12,6 +12,11 @@ from typing import Any
 
 import pytest
 
+from invoice_workflow.adapters.ports import ApprovalDecision
+from invoice_workflow.adapters.telegram_approver import TelegramApprover
+
+from .shared_telegram_queue_fake import SharedTelegramQueue
+
 ROOT = Path(__file__).resolve().parents[1]
 CODE = ROOT / "n8n" / "code"
 HARNESS = Path(__file__).with_name("n8n_code_node_harness.js")
@@ -43,6 +48,7 @@ def pick(updates: list[dict[str, Any]], state: dict[str, Any]) -> dict[str, Any]
 
 A = "0123456789abcdef"
 B = "fedcba9876543210"
+C = "aaaaaaaaaaaaaaaa"
 
 
 def test_poller_confirms_only_up_to_a_code_first_press_and_applies_presses_once() -> None:
@@ -57,6 +63,56 @@ def test_poller_confirms_only_up_to_a_code_first_press_and_applies_presses_once(
     # Next tick: Telegram re-sends 101 and 102; 102 is not applied again.
     second = pick(updates[1:], first["staticData"])
     assert second["result"] == [] and second["staticData"]["offset"] == 101
+
+
+class N8nPoller:
+    """The real Poll state + Pick n8n decisions Code nodes, polling a shared fake queue."""
+
+    def __init__(self, queue: SharedTelegramQueue) -> None:
+        self.queue = queue
+        self.state: dict[str, Any] = {}
+        self.decided: list[tuple[str, bool]] = []
+
+    def tick(self) -> None:
+        polled = run("poll-state", input=[{"chat_id": CHAT}], staticData=self.state)
+        self.state = polled["staticData"]
+        request = polled["result"][0]["json"]["request"]
+        picked = run("pick-n8n-decisions", input=[self.queue.get_updates(request)],
+                     nodes={"Poll state": [{"chat_id": CHAT}]}, staticData=self.state)
+        self.state = picked["staticData"]
+        self.decided += [(d["json"]["approval_id"], d["json"]["approve"])
+                         for d in picked["result"]]
+
+
+def test_both_builds_share_one_bot_without_losing_a_press() -> None:
+    """Interleaved presses on one bot: the code-first `serve` long-polls continuously and the
+    n8n poller runs every 20 s. Neither may confirm (delete) a press of the other build."""
+    queue = SharedTelegramQueue()
+    n8n = N8nPoller(queue)
+    kv: dict[str, str] = {}
+    code_first_seen: list[ApprovalDecision] = []
+    code_first = TelegramApprover("123:fake-token", CHAT, kv.get, kv.__setitem__,
+                                  queue.transport(), sleep=lambda _s: None)
+
+    def code_first_polls() -> None:
+        for _ in range(2):
+            code_first.poll_decisions(lambda d: code_first_seen.append(d) or "ok", 0)
+
+    queue.add(press(192, f"n8n:approve:{A}"))
+    n8n.tick()
+    for update_id, data in ((193, "approve:2"), (194, "reject:3"), (195, f"n8n:reject:{B}")):
+        queue.add(press(update_id, data))
+    code_first_polls()
+    n8n.tick()
+    queue.add(press(196, f"n8n:reject:{C}"))
+    code_first_polls()
+    for _ in range(2):
+        n8n.tick()
+        code_first_polls()
+
+    assert n8n.decided == [(A, True), (B, False), (C, False)]
+    assert [(d.invoice_id, d.approve) for d in code_first_seen] == [(2, True), (3, False)]
+    assert queue.queued_ids() == []  # each build confirmed its own presses in the end
 
 
 def test_poller_ignores_other_chats_and_skips_a_failed_poll() -> None:

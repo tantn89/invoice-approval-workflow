@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from .adapters.google_sheets_ledger import GoogleSheetsLedger, service_account_session
 from .adapters.local_fake_adapters import QueueApprover, SqliteLedger
 from .adapters.ports import Approver, Ledger, LlmClient, LlmReply
-from .adapters.telegram_approver import OFFSET_KEY, TelegramApprover
+from .adapters.telegram_approver import TelegramApprover
 from .invoice_pipeline import InvoicePipeline
 from .invoice_state_store import InvoiceStateStore
 from .llm_invoice_extractor import GuardChatClient
@@ -43,10 +43,8 @@ def build_ledger(settings: Settings) -> Ledger:
 
 def build_approver(settings: Settings, store: InvoiceStateStore) -> Approver:
     if settings.telegram_enabled:
-        return TelegramApprover(
-            settings.telegram_bot_token or "", settings.telegram_chat_id or "",
-            get_offset=lambda: store.get_kv(OFFSET_KEY),
-            set_offset=lambda v: store.set_kv(OFFSET_KEY, v))
+        return TelegramApprover(settings.telegram_bot_token or "", settings.telegram_chat_id or "",
+                                store.get_kv, store.set_kv)
     return QueueApprover()
 
 
