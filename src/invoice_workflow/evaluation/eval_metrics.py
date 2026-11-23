@@ -217,26 +217,39 @@ def _canonical(value: Any) -> str:
 
 def stability(truth: list[dict[str, Any]], a: dict[str, dict[str, Any]],
               b: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """How much two passes over the same PDFs differ (the LLM runs at temperature 0)."""
-    same_extraction = same_route = same_reasons = 0
+    """How much two passes over the same PDFs differ (the LLM runs at temperature 0).
+
+    `identical_extraction` compares values (0.0 equals 0); `identical_raw_output` compares
+    the stored JSON exactly, so a pure formatting change shows up there only."""
+    same_values = same_raw = same_route = same_reasons = 0
     field_diffs: Counter[str] = Counter()
     changed: list[str] = []
+    raw_changed: list[str] = []
     for t in truth:
         oa, ob = a[t["doc_id"]], b[t["doc_id"]]
         ea, eb = oa.get("extraction"), ob.get("extraction")
         if _canonical(ea) == _canonical(eb):
-            same_extraction += 1
+            same_raw += 1
         else:
+            raw_changed.append(t["doc_id"])
+        if ea is None or eb is None:
+            diffs = [] if ea is eb else list(FIELDS)
+        else:
+            diffs = [f for f in FIELDS if not field_correct(f, ea, eb)]
+        if diffs:
             changed.append(t["doc_id"])
-            if ea is not None and eb is not None:
-                field_diffs.update(f for f in FIELDS if not field_correct(f, ea, eb))
+            field_diffs.update(diffs)
+        else:
+            same_values += 1
         same_route += _to_human(oa) == _to_human(ob)
         same_reasons += sorted(oa.get("reason_codes", [])) == sorted(ob.get("reason_codes", []))
     n = len(truth)
-    return {"identical_extraction": _ratio(same_extraction, n),
+    return {"identical_extraction": _ratio(same_values, n),
+            "identical_raw_output": _ratio(same_raw, n),
             "identical_routing": _ratio(same_route, n),
             "identical_reason_codes": _ratio(same_reasons, n),
-            "fields_that_differed": dict(field_diffs), "changed_invoices": changed}
+            "fields_that_differed": dict(field_diffs), "changed_invoices": changed,
+            "raw_output_changed_invoices": raw_changed}
 
 
 def summarize(manifest: dict[str, Any], passes: list[dict[str, Any]]) -> dict[str, Any]:

@@ -90,7 +90,10 @@ def render_summary_markdown(summary: dict[str, Any]) -> str:
     stab = summary.get("stability_pass1_vs_pass2")
     if stab:
         out += ["", "## Run-to-run stability (pass 1 vs pass 2)", "",
-                f"- identical extraction: {_pct(stab['identical_extraction'])}",
+                f"- identical extraction (values): {_pct(stab['identical_extraction'])}",
+                f"- identical raw model output (JSON): {_pct(stab['identical_raw_output'])}"
+                + (f" (differs in {', '.join(stab['raw_output_changed_invoices'])})"
+                   if stab["raw_output_changed_invoices"] else ""),
                 f"- identical routing: {_pct(stab['identical_routing'])}",
                 f"- identical reason codes: {_pct(stab['identical_reason_codes'])}",
                 f"- fields that differed: {stab['fields_that_differed'] or 'none'}",

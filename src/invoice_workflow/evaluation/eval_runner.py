@@ -155,4 +155,4 @@ def _redelivery_check(dataset_dir: Path, manifest: dict[str, Any], pipeline: Inv
 def write_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str) + "\n",
-                    encoding="utf-8")
+                    encoding="utf-8", newline="\n")

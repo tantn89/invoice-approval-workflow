@@ -41,7 +41,8 @@ def summarize_run(run_dir: Path) -> dict[str, Any]:
         raise FileNotFoundError(f"no pass-*.json in {run_dir}")
     summary = summarize(manifest, [_load(p) for p in pass_files])
     write_json(run_dir / "summary.json", summary)
-    (run_dir / "summary.md").write_text(render_summary_markdown(summary), encoding="utf-8")
+    (run_dir / "summary.md").write_text(render_summary_markdown(summary), encoding="utf-8",
+                                        newline="\n")
     return summary
 
 

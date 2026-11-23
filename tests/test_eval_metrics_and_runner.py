@@ -116,6 +116,11 @@ def test_stability_reports_changed_invoices() -> None:
     s = stability(gt, a, b)
     assert s["identical_extraction"] == 0.5 and s["changed_invoices"] == ["b"]
     assert s["fields_that_differed"] == {"tax": 1} and s["identical_routing"] == 1.0
+    formatting_only = copy.deepcopy(GOOD_EXTRACTION)
+    formatting_only["tax"] = "58.870"  # same value, different JSON
+    s = stability(gt, a, {"a": outcome("a"), "b": outcome("b", extraction=formatting_only)})
+    assert s["identical_extraction"] == 1.0 and s["identical_raw_output"] == 0.5
+    assert s["raw_output_changed_invoices"] == ["b"] and s["changed_invoices"] == []
 
 
 class OracleLlm:

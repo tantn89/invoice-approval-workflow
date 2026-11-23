@@ -38,7 +38,7 @@ def write_dataset(out_dir: Path, seed: int = DEFAULT_SEED, as_of: date = DEFAULT
         hashes[spec.doc_id] = hashlib.sha256(data).hexdigest()
     doc = manifest(plan, hashes)
     (out_dir / MANIFEST_NAME).write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n",
-                                         encoding="utf-8")
+                                         encoding="utf-8", newline="\n")  # same bytes on any OS
     return doc
 
 
