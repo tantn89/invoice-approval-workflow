@@ -1,0 +1,30 @@
+# Secrets and credentials
+.env
+.env.*
+*.key
+*-sa.json
+google-sa*.json
+credentials*.json
+
+# Runtime state: SQLite DB, watched folders, logs
+state/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+inbox/
+logs/
+
+# Local planning notes and reports
+plans/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
