@@ -123,8 +123,9 @@ other's presses:
   of the other build would hide newer ones.
 - **409 conflict:** a second long poll terminates a pending one with HTTP 409. The n8n poll
   uses `timeout=0`, but the server raises it to 3 s when the same offset was polled less than
-  3 s earlier, so the code-first long poll can get a 409 now and then. `serve` logs it and
-  polls again after 5 s; no press is lost, because nothing was confirmed.
+  3 s earlier, so the code-first long poll can get a 409 now and then. `serve` and
+  `poll-approvals` log it and poll again after 5 s; no press is lost, because nothing was
+  confirmed.
 - **Token in the URL:** the Telegram node has no `getUpdates` operation, so the bot token
   reaches that HTTP Request node through the n8n process environment, not a credential.
   - The node never raises on an HTTP error, and a failed poll is simply skipped.
