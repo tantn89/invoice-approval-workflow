@@ -2,5 +2,9 @@
   {"name": "Northwind Office Supplies", "tax_id": "TH0105551234567"},
   {"name": "Blue Harbor Logistics Ltd", "tax_id": "GB123456789"},
   {"name": "Siam Cloud Hosting Co., Ltd.", "tax_id": "TH0105569876543"},
-  {"name": "Acme Paper Goods Inc", "tax_id": "US-12-3456789"}
+  {"name": "Acme Paper Goods Inc", "tax_id": "US-12-3456789"},
+  {"name": "Quellbrunn Werkzeug GmbH", "tax_id": "DE312456789"},
+  {"name": "Corvanne Bureautique SARL", "tax_id": "FR40123456789"},
+  {"name": "Mekong Bluefin Packaging JSC", "tax_id": "0312345678"},
+  {"name": "Pennwick Stationers Ltd", "tax_id": "GB987654321"}
 ]

@@ -15,6 +15,9 @@ state/
 inbox/
 logs/
 
+# Generated evaluation PDFs (regenerate with `invoice-eval generate`; samples/ is committed)
+dataset/
+
 # Local planning notes and reports
 plans/
 
