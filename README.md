@@ -14,7 +14,7 @@ to take the same inbox at once (see [Limitations](#limitations)).
 - **n8n:** four workflows from native n8n nodes on a self-hosted, loopback-only n8n 2.48.8
   ([`n8n/README.md`](n8n/README.md)).
 
-The repository has 178 tests: 128 for the Python build and 50 for the n8n build (its Code
+The repository has 179 tests: 129 for the Python build and 50 for the n8n build (its Code
 nodes run under Node.js, plus contract tests on the exported workflows).
 
 | What was checked | Result | Evidence |
@@ -283,7 +283,7 @@ was wrong.
 | Why | SQLite state; non-LLM work is about 10–20 ms. Measured with the local ledger: with Sheets it adds a lookup and an append (not measured for this build) | Sheets calls of about 1.1–2.7 s each, plus about 0.9 s for a Telegram card, around a 2.5–7.6 s LLM call. The claim steps added since then mean three more Sheets calls before the webhook answers (22 s in the post-fix check), so the time is not re-measured here |
 | State and duplicates | SQLite transactions, UNIQUE keys, fenced leases | the `n8n_processed` tab plus append-only claim rows in `n8n_claims`: the first fresh claim per delivery or decision wins |
 | Retries | per call, then whole-run backoff, then dead letter | per node (3 tries; Sheets reads and updates too, ledger appends not); then the execution fails into the error workflow; re-send to retry |
-| Tests | 128 pytest tests, mypy --strict, ruff | 50: the Code nodes run under Node.js in pytest, plus export contract tests |
+| Tests | 129 pytest tests, mypy --strict, ruff | 50: the Code nodes run under Node.js in pytest, plus export contract tests |
 | Who can change it | a Python developer, through code review | an ops or finance person, on the canvas |
 | Pick it when | volume, strict duplicate control, complex validation, CI | the team already runs n8n, wants to see and edit the flow, and connects many SaaS tools |
 

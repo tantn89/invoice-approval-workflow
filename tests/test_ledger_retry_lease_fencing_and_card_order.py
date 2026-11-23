@@ -5,9 +5,11 @@ card going out only after `awaiting_approval` is committed."""
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Callable
 from dataclasses import replace
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from invoice_workflow.adapters.local_fake_adapters import QueueApprover
@@ -24,6 +26,7 @@ from invoice_workflow.invoice_schemas import normalize_key_part, normalize_vendo
 from invoice_workflow.invoice_state_machine import Status
 from invoice_workflow.invoice_state_store import InvoiceStateStore
 from invoice_workflow.retry_policy import PermanentError, RetryPolicy, TransientError
+from invoice_workflow.sqlite_schema import DDL
 from invoice_workflow.validation_rules import load_known_vendors
 
 from .conftest import GOOD_EXTRACTION, Clock, Harness, ScriptedLlm
@@ -97,6 +100,20 @@ def test_a_rejected_row_that_committed_before_a_5xx_is_not_written_again(
 
 
 # ---- fenced leases ----------------------------------------------------------------------
+
+
+def test_a_database_from_before_fenced_leases_gains_the_token_column(tmp_path: Path,
+                                                                     invoice_pdf: bytes) -> None:
+    old = tmp_path / "old.db"
+    conn = sqlite3.connect(old)
+    conn.executescript(DDL.replace("    lease_token        TEXT,\n", ""))
+    assert "lease_token" not in {r[1] for r in conn.execute("PRAGMA table_info(invoices)")}
+    conn.close()
+    store = InvoiceStateStore(old)
+    rec, _ = store.insert_received("<old@mail>", "", "inv.pdf", invoice_pdf, "test")
+    token = store.claim(rec.id, LEASE)
+    assert token is not None and store.renew(rec.id, token, LEASE)
+    store.close()
 
 
 def test_release_with_a_stale_token_keeps_the_new_owners_lease(harness: Harness,
